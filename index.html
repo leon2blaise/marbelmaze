@@ -10,38 +10,54 @@
   #info { position: absolute; top: 24px; width: 100%; text-align: center; pointer-events: none; }
   h1 { margin: 0; font-size: 42px; }
   p { margin: 8px 0 0; opacity: .6; }
+  #mesures { font-family: monospace; font-size: 18px; }
   canvas { display: block; }
 </style>
 </head>
 <body>
 <div id="info">
   <h1>Marble Maze</h1>
-  <p>En construction : fais glisser ton doigt pour pousser la bille</p>
+  <p id="consigne"></p>
+  <p id="mesures"></p>
   <p id="version"></p>
 </div>
 <canvas id="jeu"></canvas>
+<script src="inclinaison.js"></script>
 <script>
-// Page d'attente : sert à vérifier que le raccourci du menu et le déploiement marchent.
-const VERSION = "0.0.1";
+// Page d'essai de la passerelle : la bille roule quand on penche la tablette.
+const VERSION = "0.1.0";
 document.getElementById("version").textContent = "version " + VERSION;
+const consigne = document.getElementById("consigne"), mesures = document.getElementById("mesures");
 const cv = document.getElementById("jeu"), ctx = cv.getContext("2d");
 let W, H; const b = { x: 0, y: 0, vx: 0, vy: 0, r: 28 };
 function taille() { W = cv.width = innerWidth; H = cv.height = innerHeight; b.x = W / 2; b.y = H / 2; }
 addEventListener("resize", taille); taille();
-let doigt = null;
-cv.addEventListener("pointerdown", e => doigt = { x: e.clientX, y: e.clientY });
-cv.addEventListener("pointermove", e => { if (doigt) { b.vx += (e.clientX - doigt.x) * .05; b.vy += (e.clientY - doigt.y) * .05; doigt = { x: e.clientX, y: e.clientY }; } });
-addEventListener("pointerup", () => doigt = null);
-(function boucle() {
-  b.vx *= .985; b.vy *= .985; b.x += b.vx; b.y += b.vy;
-  if (b.x < b.r || b.x > W - b.r) { b.vx *= -.7; b.x = Math.max(b.r, Math.min(W - b.r, b.x)); }
-  if (b.y < b.r || b.y > H - b.r) { b.vy *= -.7; b.y = Math.max(b.r, Math.min(H - b.r, b.y)); }
+
+const inclinaison = Inclinaison.demarrer(cv);
+let precedent = performance.now();
+(function boucle(t) {
+  const dt = Math.min((t - precedent) / 1000, 1 / 20); precedent = t;
+  const g = inclinaison.lire();                // gravité dans le plan de l'écran, m/s²
+  const PIXELS_PAR_METRE = 1500;
+  b.vx += g.x * PIXELS_PAR_METRE * dt * 0.6; b.vy += g.y * PIXELS_PAR_METRE * dt * 0.6;
+  b.vx *= 0.99; b.vy *= 0.99;
+  b.x += b.vx * dt; b.y += b.vy * dt;
+  if (b.x < b.r || b.x > W - b.r) { b.vx *= -0.5; b.x = Math.max(b.r, Math.min(W - b.r, b.x)); }
+  if (b.y < b.r || b.y > H - b.r) { b.vy *= -0.5; b.y = Math.max(b.r, Math.min(H - b.r, b.y)); }
+
+  consigne.textContent = inclinaison.source === "capteur"
+    ? "Penche la tablette pour faire rouler la bille"
+    : "Pas de capteur : glisse le doigt ou utilise les flèches du clavier";
+  mesures.textContent = inclinaison.source + "  gx " + g.x.toFixed(2) + "  gy " + g.y.toFixed(2)
+    + (inclinaison.orientation ? "  écran " + inclinaison.orientation : "")
+    + (inclinaison.erreur ? "  ⚠ " + inclinaison.erreur : "");
+
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
-  const g = ctx.createRadialGradient(b.x - 9, b.y - 9, 3, b.x, b.y, b.r);
-  g.addColorStop(0, "#d8ecff"); g.addColorStop(1, "#2f6fd0");
-  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 7); ctx.fill();
+  const d = ctx.createRadialGradient(b.x - 9, b.y - 9, 3, b.x, b.y, b.r);
+  d.addColorStop(0, "#d8ecff"); d.addColorStop(1, "#2f6fd0");
+  ctx.fillStyle = d; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 7); ctx.fill();
   requestAnimationFrame(boucle);
-})();
+})(precedent);
 </script>
 </body>
 </html>
