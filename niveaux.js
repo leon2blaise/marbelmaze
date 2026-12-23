@@ -1,36 +1,57 @@
 // Niveaux du jeu, dessinés comme un plan de labyrinthe :
 //   +--+  mur horizontal entre deux cases      |  mur vertical
 //   S     départ de la bille                    A  trou d'arrivée
+//   SA    départ posé sur la sortie : elle est fermée tant qu'il manque une bille de couleur (salles à « cle »)
 //   O     trou piégé : la bille y tombe et repart du départ (on peut le contourner en longeant un mur)
 //   P     trou rose : mène à une salle bonus (la 1re salle de « salles » pour le 1er P lu, etc.)
 //   B     bonus à ramasser (dans une salle bonus ; la sortie de la salle est son A)
 //   F     poisson (niveau aquatique) : part de cette case et se promène dans les couloirs
-//   M     astéroïde (niveau spatial) : fait l'aller-retour dans le plus long couloir droit passant par cette case,
-//         et repousse les billes ; il garde sa droite, on le croise en longeant le mur d'en face
+//   #     plateforme noire (niveau du boss) : la grande araignée surgit dès que la bille en sort
+//   N     nid : le sol se fissure, une petite araignée en sort, et le trou devient un trou piégé
+//   :  ~  mur de flammes (« : » à la place d'un « | », « ~~ » à la place d'un « -- ») : s'allume et s'éteint en rythme
+//   electriques (à côté du plan) : murs électriques, la bille qui les touche repart du départ
 //   !  =  passage secret dans un mur (« ! » à la place d'un « | », « == » à la place d'un « -- ») :
 //         dessiné comme un mur, mais la bille passe au travers et entre dans la salle « secret »
-//   2…9   trou de sortie d'une salle secrète : mène directement au niveau de ce numéro
+//   1…9   trou de sortie d'une salle secrète : mène directement au niveau de ce numéro
 //   E     effondrement : le sol se fissure, puis un trou s'ouvre un moment, puis se referme
 //   R     cratère qui se rebouche : ouvert la plupart du temps, la lave le bouche un moment
-// theme (facultatif) : « volcan » (décor volcanique) ou « ocean » (aquatique), « espace » (trous noirs) ; les salles bonus prennent celui du niveau.
+// theme (facultatif) : « volcan » (décor volcanique) ou « ocean » (aquatique), « usine » ; les salles bonus prennent celui du niveau.
 // sol (facultatif) : couleurs du sol en haut et en bas du plateau ; par défaut vert émeraude.
 // Chaque case fait 3 caractères de large (« +--» ou « |  »), et tous les plans d'un même
 // niveau doivent avoir des lignes de même longueur.
+// Le premier de la liste est le tutoriel : la place dans la liste est donc aussi le numéro du niveau.
 const NIVEAUX = [
   {
     nom: "Premiers pas",
+    // Tutoriel : des conseils s'affichent au fil du parcours (voir « conseil » dans jeu.js).
+    tutoriel: true,
     plan: [
       "+--+--+--+--+--+--+--+--+",
-      "|S          |           |",
+      "|S          |    O      |",
       "+--+--+--+  +  +--+--+  +",
-      "|           |  |        |",
+      "|    O      | P|        |",
       "+  +--+--+--+  +  +--+--+",
       "|  |           |        |",
       "+  +  +--+--+--+--+--+  +",
-      "|  |  |                 |",
+      "|  |  |       O         |",
       "+  +  +  +--+--+--+  +  +",
       "|     |  |A          |  !",
       "+--+--+--+--+--+--+--+--+",
+    ],
+    salles: [
+      {
+        nom: "Bouchons",
+        bonus: "bouchons",
+        plan: [
+          "+--+--+--+--+",
+          "|S    |    B|",
+          "+--+  +  +--+",
+          "|           |",
+          "+  +--+--+--+",
+          "| A|        |",
+          "+--+--+--+--+",
+        ],
+      },
     ],
     // Le « ! » du bord droit est un faux mur : la bille passe au travers et arrive ici.
     secret: {
@@ -38,11 +59,11 @@ const NIVEAUX = [
       theme: "secret",
       plan: [
         "+--+--+--+--+--+--+--+",
-        "|S    |      2|     3|",
+        "|S    |      1|     2|",
         "+--+  +  +--+--+  +  +",
         "|     |  |        |  |",
         "+  +--+  +  +--+--+  +",
-        "|        |  |       4|",
+        "|        |  |       3|",
         "+  +--+--+  +  +--+--+",
         "|           |        |",
         "+--+--+--+--+--+--+--+",
@@ -215,30 +236,177 @@ const NIVEAUX = [
     ],
   },
   {
-    nom: "L’espace",
-    // Trous noirs qui attirent de loin, astéroïdes (M) qui bousculent les billes.
-    theme: "espace",
+    nom: "Les quatre billes",
+    // La bille part sur la sortie (« SA »), fermée : il faut rapporter les 4 billes de couleur,
+    // une par labyrinthe, pour l’ouvrir.
     plan: [
       "+--+--+--+--+--+--+--+--+--+--+--+--+--+--+",
-      "|S         O        O      | P            |",
-      "+--+--+--+--+--+--+--+--+  +--+--+--+--+  +",
-      "|    M                  |  |    O         |",
-      "+  +  +--+  +--+  +--+  +  +  +--+--+--+  +",
-      "|  |          P|  |     |  | M|        |  |",
-      "+  +  +--+--+--+  +  +  +  +  +  +--+  +  +",
-      "| O|              |  | O|  |  |  |     |  |",
-      "+  +--+--+--+--+--+  +  +  +  +  +  +  +  +",
-      "|    M     O         |  |  |  |  |  |     |",
-      "+  +--+--+--+  +--+--+  +  +  +  +  +  +--+",
-      "|  |    M                  | O|          A|",
-      "+  +  +  +--+--+--+  +  +  +  +--+--+--+--+",
-      "|     |  |              |  |              |",
-      "+--+  +  +--+--+--+--+--+  +--+--+--+--+  +",
-      "|     |    M     O                        |",
+      "|                               O         |",
+      "+  +--+--+  +  +--+  +--+--+--+--+--+--+  +",
+      "|  | P      |  | O   | P            |     |",
+      "+  +--+--+--+  +  +  +--+--+--+  +  +  +--+",
+      "|              |  |              |  |     |",
+      "+  +--+--+--+--+  +--+--+--+--+--+--+  +  +",
+      "|  |        |     |SA        O        O|  |",
+      "+  +  +--+  +  +  +  +--+--+--+--+--+--+  +",
+      "|  | O|     |  |                          |",
+      "+  +  +  +--+  +--+--+--+--+--+--+--+  +  +",
+      "|  |           | P        O      |        |",
+      "+  +  +--+--+  +--+--+  +--+--+  +  +--+  +",
+      "|     |     |                   O|  | P|  |",
+      "+  +--+  +  +--+--+--+--+--+--+--+  +  +  +",
+      "|        |                          |     |",
       "+--+--+--+--+--+--+--+--+--+--+--+--+--+--+",
     ],
-    // Salles bonus, dans l’ordre des P du plan.
+    // Labyrinthes, dans l’ordre des P du plan ; « cle » : couleur de la bille (B) à y prendre.
     salles: [
+      {
+        nom: "Labyrinthe violet",
+        cle: "violet",
+        plan: [
+          "+--+--+--+--+--+--+--+--+--+--+",
+          "|S             |             O|",
+          "+--+--+--+  +  +  +--+--+--+  +",
+          "|           |     |       B|  |",
+          "+  +--+--+--+--+--+  +  +--+  +",
+          "|                          |  |",
+          "+  +--+--+--+--+--+--+--+  +  +",
+          "|  |        |     |        |  |",
+          "+  +  +  +  +  +  +  +--+--+  +",
+          "|  |     |  |  |  |       O   |",
+          "+  +--+  +  +  +  +--+--+--+--+",
+          "|       O|     | O           A|",
+          "+--+--+--+--+--+--+--+--+--+--+",
+        ],
+      },
+      {
+        nom: "Labyrinthe doré",
+        cle: "or",
+        plan: [
+          "+--+--+--+--+--+--+--+--+--+--+",
+          "|S |          O              O|",
+          "+  +  +  +--+--+--+--+--+--+  +",
+          "|  |  |  |           | O   |  |",
+          "+  +  +  +  +--+--+  +  +  +  +",
+          "|  |  |  |  |        |  |     |",
+          "+  +  +  +  +--+  +  +  +--+  +",
+          "|  | B|           |  |  |     |",
+          "+  +--+--+--+--+  +  +  +  +--+",
+          "|        |        | O|  |  | A|",
+          "+--+--+  +  +--+--+  +  +  +  +",
+          "|                    |        |",
+          "+--+--+--+--+--+--+--+--+--+--+",
+        ],
+      },
+      {
+        nom: "Labyrinthe argenté",
+        cle: "argent",
+        plan: [
+          "+--+--+--+--+--+--+--+--+--+--+",
+          "|S                     O   | B|",
+          "+--+--+--+--+--+--+--+--+  +  +",
+          "|        |              |  |  |",
+          "+  +  +  +--+--+--+--+  +  +  +",
+          "|  |  |             O|     |  |",
+          "+  +  +--+  +--+--+  +  +  +  +",
+          "|  |  |           |  |  |  |  |",
+          "+  +  +  +--+--+--+  +  +  +  +",
+          "|  |  |                O|  |  |",
+          "+  +  +  +--+--+--+--+--+  +  +",
+          "| A|                         O|",
+          "+--+--+--+--+--+--+--+--+--+--+",
+        ],
+      },
+      {
+        nom: "Labyrinthe orange",
+        cle: "orange",
+        plan: [
+          "+--+--+--+--+--+--+--+--+--+--+",
+          "|S          |    O           B|",
+          "+  +--+--+  +  +--+--+  +--+--+",
+          "|       O|  |        |        |",
+          "+  +--+  +  +--+--+  +--+--+  +",
+          "|  |     |  | A      |     |  |",
+          "+  +--+  +  +--+--+  +  +  +  +",
+          "|    O|  |        |  |        |",
+          "+  +  +  +--+--+  +  +--+  +  +",
+          "|  |  |        |  |        |  |",
+          "+  +  +--+--+--+  +--+--+--+  +",
+          "|  |       O                  |",
+          "+--+--+--+--+--+--+--+--+--+--+",
+        ],
+      },
+    ],
+  },
+  {
+    nom: "L’araignée géante",
+    // Boss : aucun piège au départ ; les trous n'apparaissent qu'avec les petites araignées (N).
+    theme: "boss",
+    plan: [
+      "+--+--+--+--+--+--+--+--+--+--+--+--+--+--+",
+      "|S# ##|        |        |     |           |",
+      "+     +  +  +  +  +  +  +  +  +  +  +--+  +",
+      "|## ##|  |  |        |     |     | N   |  |",
+      "+  +--+  +  +--+--+--+--+--+--+  +--+  +  +",
+      "|     |              |        |  |     |  |",
+      "+--+  +--+--+--+--+  +  +--+  +  +  +--+  +",
+      "|     |     |     |     |     |  |     |  |",
+      "+  +--+  +  +  +  +--+--+  +--+  +--+  +  +",
+      "|     |  |     |     |     |     |        |",
+      "+--+  +  +--+--+--+  +  +--+  +  +  +--+--+",
+      "|     |  |        |     |     |  |        |",
+      "+  +  +  +  +--+  +--+--+  +  +  +--+--+  +",
+      "| N|  |     |     |    N   |     |        |",
+      "+  +  +--+--+  +--+  +--+--+--+--+  +  +  +",
+      "|              |                         A|",
+      "+--+--+--+--+--+--+--+--+--+--+--+--+--+--+",
+    ],
+  },
+  {
+    nom: "L’usine d’acide",
+    memoire: "p2-1",   // nom de ses records dans la mémoire de la tablette
+    // Flaques d'acide, murs électriques et murs de flammes ; un labyrinthe annexe rend invincible à l'acide, au feu et à l'électricité.
+    theme: "usine",
+    plan: [
+      "+--+--+--+--+--+--+--+--+--+--+--+--+",
+      "|S       |        | O               |",
+      "+--+--+  +  +  +  +  +  +--+--+--+  +",
+      "|     |  |  |     |  |  |        |  |",
+      "+  +  +  +  +--+--+  +  +  +--+  +  +",
+      "|  |  |  |    O      |  |  | P   |  |",
+      "+  +  +~~+--+--+--+--+  +  +--+--+  +",
+      "|    O|              :              |",
+      "+  +--+--+--+--+--+--+--+  +--+--+--+",
+      "|                      P|  |        |",
+      "+--+--+--+  +--+--+  +--+  +  +--+  +",
+      "|       O   |           |  |    A|  |",
+      "+  +--+--+  +  +--+--+  +  +--+--+  +",
+      "| O                        :        |",
+      "+--+--+--+--+--+--+--+--+--+--+--+--+",
+    ],
+    // Murs électriques : le mur à droite ou en bas de la case (colonne, ligne).
+    electriques: [
+      { c: 2, l: 1, cote: "droite" },
+      { c: 3, l: 3, cote: "bas" },
+      { c: 5, l: 3, cote: "bas" },
+      { c: 8, l: 4, cote: "droite" },
+    ],
+    salles: [
+      {
+        nom: "Invincibilité",
+        bonus: "invincible",
+        plan: [
+          "+--+--+--+--+--+--+",
+          "|S    | O         |",
+          "+  +  +  +--+  +  +",
+          "|  |  |  | B|  |  |",
+          "+  +  +  +  +  +  +",
+          "|  |        |  |  |",
+          "+  +  +--+--+  +  +",
+          "| O            | A|",
+          "+--+--+--+--+--+--+",
+        ],
+      },
       {
         nom: "Téléporteur",
         bonus: "teleporteur",
@@ -254,23 +422,14 @@ const NIVEAUX = [
           "+--+--+--+--+--+--+",
         ],
       },
-      {
-        nom: "Bouchons",
-        bonus: "bouchons",
-        plan: [
-          "+--+--+--+--+--+--+",
-          "|S | A|           |",
-          "+  +  +  +--+--+  +",
-          "|  |          B|  |",
-          "+  +--+--+--+--+  +",
-          "|              | O|",
-          "+  +  +--+--+  +  +",
-          "|          O      |",
-          "+--+--+--+--+--+--+",
-        ],
-      },
     ],
   },
+];
+
+// Le menu range les niveaux dans des dossiers ; le tutoriel (0) a sa propre carte, à côté des dossiers.
+const PARTIES = [
+  { nom: "Première partie", niveaux: [1, 2, 3, 4, 5] },
+  { nom: "Deuxième partie", niveaux: [6] },
 ];
 
 // Transforme un plan en données : taille en cases, murs (rectangles en unités de case),
@@ -283,13 +442,14 @@ function lireNiveau(niveau, epaisseur = 0.2, themeParent = "classique") {
     throw new Error(`Niveau « ${niveau.nom} » : plan mal formé`);
   const murs = [], e = epaisseur, demi = e / 2;
   let depart = null, arrivee = null;
-  const pieges = [], roses = [], mobiles = [], poissons = [], portails = [], secrets = [], casesAsteroides = [];
+  const pieges = [], roses = [], mobiles = [], poissons = [], portails = [], secrets = [], plateforme = [], nids = [], flammes = [];
   let bonus = null;
   // Les morceaux de mur qui se suivent sont fusionnés en un seul mur (dessin sans raccords).
   for (let l = 0; l <= lignes; l++) {
     const ligneMurs = plan[2 * l];
     for (let c = 0; c < colonnes; c++) {
       if (ligneMurs[3 * c + 1] === "=") { secrets.push({ x: c - demi, y: l - demi, l: 1 + e, h: e }); continue; }
+      if (ligneMurs[3 * c + 1] === "~") { flammes.push({ x: c + demi, y: l - demi, l: 1 - e, h: e, horizontale: true, rang: flammes.length }); continue; }
       if (ligneMurs[3 * c + 1] !== "-") continue;
       let fin = c;
       while (fin + 1 < colonnes && ligneMurs[3 * (fin + 1) + 1] === "-") fin++;
@@ -300,6 +460,7 @@ function lireNiveau(niveau, epaisseur = 0.2, themeParent = "classique") {
   for (let c = 0; c <= colonnes; c++) {
     for (let l = 0; l < lignes; l++) {
       if (plan[2 * l + 1][3 * c] === "!") { secrets.push({ x: c - demi, y: l - demi, l: e, h: 1 + e }); continue; }
+      if (plan[2 * l + 1][3 * c] === ":") { flammes.push({ x: c - demi, y: l + demi, l: e, h: 1 - e, horizontale: false, rang: flammes.length }); continue; }
       if (plan[2 * l + 1][3 * c] !== "|") continue;
       let fin = l;
       while (fin + 1 < lignes && plan[2 * (fin + 1) + 1][3 * c] === "|") fin++;
@@ -315,10 +476,11 @@ function lireNiveau(niveau, epaisseur = 0.2, themeParent = "classique") {
       if (contenu.includes("A")) arrivee = { x: c + 0.5, y: l + 0.5 };
       if (contenu.includes("O")) pieges.push({ x: c + 0.5, y: l + 0.5 });
       if (contenu.includes("P")) roses.push({ x: c + 0.5, y: l + 0.5 });
-      const numero = contenu.match(/[2-9]/);
+      const numero = contenu.match(/[1-9]/);
       if (numero) portails.push({ x: c + 0.5, y: l + 0.5, niveau: Number(numero[0]) });
       if (contenu.includes("F")) poissons.push({ x: c + 0.5, y: l + 0.5 });
-      if (contenu.includes("M")) casesAsteroides.push([c, l]);
+      if (contenu.includes("#")) plateforme.push([c, l]);
+      if (contenu.includes("N")) nids.push({ x: c + 0.5, y: l + 0.5 });
       if (contenu.includes("B")) bonus = { x: c + 0.5, y: l + 0.5 };
       // Trous mobiles (leur rythme est géré par le jeu) ; rang = ordre de lecture dans le plan.
       if (contenu.includes("E")) mobiles.push({ x: c + 0.5, y: l + 0.5, type: "effondrement", rang: mobiles.length });
@@ -328,28 +490,24 @@ function lireNiveau(niveau, epaisseur = 0.2, themeParent = "classique") {
   if (!depart || (!arrivee && !portails.length)) throw new Error(`Niveau « ${niveau.nom} » : il manque S ou A`);
   if (roses.length !== (niveau.salles || []).length)
     throw new Error(`Niveau « ${niveau.nom} » : ${roses.length} trou(s) rose(s) pour ${(niveau.salles || []).length} salle(s)`);
-  const asteroides = casesAsteroides.map(([c, l]) => couloirDroit(plan, colonnes, lignes, c, l, depart));
+  // Murs électriques : la partie dangereuse s'arrête avant les coins, pour ne pas mordre sur les couloirs voisins.
+  const electriques = (niveau.electriques || []).map(({ c, l, cote }) => cote === "droite"
+    ? { x: c + 1 - demi, y: l + 0.2, l: e, h: 0.6, vertical: true } : { x: c + 0.2, y: l + 1 - demi, l: 0.6, h: e, vertical: false });
   // Temps objectif (pour les points) : 1,5 s par case du plus court chemin, arrondi aux 5 s.
-  const objectif = !arrivee ? 0 : Math.ceil((longueurChemin(plan, colonnes, lignes, depart, arrivee) * 1.5) / 5) * 5;
-  return { nom: niveau.nom, objectif, sol: niveau.sol || ["#50c878", "#3aa862"],   // vert émeraude
-           colonnes, lignes, murs, depart, arrivee, pieges, roses, mobiles, poissons, asteroides, portails, secrets, bonus, epaisseur, plan,
+  let objectif = !arrivee ? 0 : Math.ceil((longueurChemin(plan, colonnes, lignes, depart, arrivee) * 1.5) / 5) * 5;
+  const salles = (niveau.salles || []).map(s => lireNiveau(s, epaisseur, niveau.theme || themeParent));
+  if (salles.some(s => s.cle)) {
+    // Sortie à ouvrir : aller-retour du départ à chaque trou, et chemin par la bille dans chaque labyrinthe.
+    const chemin = (z, a, b) => longueurChemin(z.plan, z.colonnes, z.lignes, a, b);
+    const ici = { plan, colonnes, lignes };
+    const cases = salles.reduce((t, s, i) => t + 2 * chemin(ici, depart, roses[i]) + chemin(s, s.depart, s.bonus) + chemin(s, s.bonus, s.arrivee), 0);
+    objectif = Math.ceil((cases * 1.5) / 5) * 5;
+  }
+  return { nom: niveau.nom, tutoriel: !!niveau.tutoriel, objectif, sol: niveau.sol || ["#50c878", "#3aa862"],   // vert émeraude
+           colonnes, lignes, murs, depart, arrivee, pieges, roses, mobiles, poissons, plateforme, nids, flammes, electriques, portails, secrets, bonus, epaisseur, plan,
            secret: niveau.secret ? lireNiveau(niveau.secret, epaisseur, niveau.theme || themeParent) : null,
-           theme: niveau.theme || themeParent, typeBonus: niveau.bonus || null,
-           salles: (niveau.salles || []).map(s => lireNiveau(s, epaisseur, niveau.theme || themeParent)) };
-}
-
-// Le plus long couloir droit qui passe par une case, sans jamais inclure la case de départ :
-// { horizontal, debut, fin (cases, le long du couloir), rang (ligne ou colonne du couloir) }.
-function couloirDroit(plan, colonnes, lignes, c, l, depart) {
-  const libre = (cc, ll) => cc >= 0 && ll >= 0 && cc < colonnes && ll < lignes
-    && !(cc === Math.floor(depart.x) && ll === Math.floor(depart.y));
-  const passeH = cc => plan[2 * l + 1][3 * cc] === " ", passeV = ll => plan[2 * ll][3 * c + 1] === " ";
-  let g = c, d = c, h = l, b = l;
-  while (libre(g - 1, l) && passeH(g)) g--;
-  while (libre(d + 1, l) && passeH(d + 1)) d++;
-  while (libre(c, h - 1) && passeV(h)) h--;
-  while (libre(c, b + 1) && passeV(b + 1)) b++;
-  return d - g >= b - h ? { horizontal: true, debut: g, fin: d, rang: l } : { horizontal: false, debut: h, fin: b, rang: c };
+           theme: niveau.theme || themeParent, typeBonus: niveau.bonus || null, cle: niveau.cle || null,
+           salles };
 }
 
 // Nombre de cases du plus court chemin entre deux points (parcours en largeur).
@@ -371,4 +529,4 @@ function longueurChemin(plan, colonnes, lignes, de, a) {
   return colonnes * lignes;
 }
 
-if (typeof module !== "undefined") module.exports = { NIVEAUX, lireNiveau };
+if (typeof module !== "undefined") module.exports = { NIVEAUX, PARTIES, lireNiveau };

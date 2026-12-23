@@ -32,6 +32,20 @@
   .carte-niveau .nom { font-size: 24px; font-weight: 700; margin: 2px 0 4px; }
   .carte-niveau .details { font-size: 17px; color: #ffd0e8; }
   .carte-niveau .record-carte { margin-top: 8px; font-size: 18px; color: #ffd98a; font-variant-numeric: tabular-nums; }
+  #retourParties { position: absolute; top: 18px; left: 18px; font: inherit; font-size: 20px; padding: 10px 20px; border-radius: 14px;
+                   border: 2px solid #1f5fd1; background: #10243f; color: #fff; }
+  #retourParties[hidden] { display: none; }
+  /* Dossier : une carte à onglet, avec l'aperçu de ses niveaux */
+  .carte-partie { font: inherit; color: #fff; background: #17345c; border: 2px solid #ffd23f; border-radius: 6px 22px 22px 22px; position: relative;
+                  margin-top: 26px; padding: 18px 20px; text-align: left; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+  .carte-partie::before { content: ""; position: absolute; left: -2px; top: -24px; width: 150px; height: 24px; background: #ffd23f; border-radius: 12px 12px 0 0; }
+  #cartes:has(.carte-partie) { align-items: flex-end; }
+  .carte-partie:active { transform: scale(0.98); }
+  .carte-partie .apercu { display: grid; grid-template-columns: repeat(3, 150px); gap: 8px; margin-bottom: 14px; }
+  .carte-partie canvas { display: block; border-radius: 8px; }
+  .carte-partie .nom { font-size: 30px; font-weight: 700; }
+  .carte-partie .details { font-size: 18px; color: #ffd0e8; margin: 4px 0; }
+  .carte-partie .record-carte { font-size: 20px; color: #ffd98a; }
   #chrono { right: 12px; font-variant-numeric: tabular-nums; font-size: 24px; font-weight: 600; }
   #statut { left: 50%; transform: translateX(-50%); color: #ffd0e8; white-space: nowrap; }
   #reserve { position: fixed; right: 14px; bottom: 6px; display: flex; gap: 12px; z-index: 5; }
@@ -48,6 +62,11 @@
              padding: 10px 22px; border-radius: 16px; background: rgba(58,15,46,0.92);
              border: 2px solid #ff5fb4; font-size: 22px; text-align: center; pointer-events: none; }
   #annonce[hidden] { display: none; }
+  /* Tutoriel : conseil permanent sous le plateau ; les annonces passent au-dessus */
+  #conseil { position: absolute; left: 14px; bottom: 8px; max-width: calc(100% - 270px); box-sizing: border-box; padding: 9px 22px; border-radius: 16px;
+             background: #ffd23f; color: #2a1a00; font-size: 21px; font-weight: 700; pointer-events: none; }
+  #conseil[hidden] { display: none; }
+  #conseil:not([hidden]) ~ #annonce { bottom: 72px; }
   #mesures { left: 50%; transform: translateX(-50%); font-family: monospace; font-size: 15px; }
   #fin { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
          background: rgba(0,0,0,0.45); }
@@ -118,6 +137,7 @@
 <div id="niveau" class="bandeau"></div>
 <div id="chrono" class="bandeau">00:00.0</div>
 <div id="statut" class="bandeau" hidden></div>
+<div id="conseil" hidden></div>
 <div id="annonce" hidden></div>
 <div id="reserve" hidden></div>
 <div id="mesures" class="bandeau" hidden></div>
@@ -144,8 +164,9 @@
   </div>
 </div>
 <div id="menu" hidden>
-  <h1>Marble Maze</h1>
-  <p class="sous-titre">Choisis ton niveau</p>
+  <button id="retourParties" hidden>← Parties</button>
+  <h1 id="titreMenu">Marble Maze</h1>
+  <p id="sousTitre" class="sous-titre">Choisis une partie</p>
   <button id="boutonHof">🏆 Hall of fame</button>
   <div id="cartes"></div>
 </div>
@@ -156,7 +177,7 @@
     <button id="fermerHof">Fermer</button>
   </div>
 </div>
-<!-- Version 0.9.0 · ajouter #debug à l'adresse pour afficher les mesures du capteur -->
+<!-- Version 0.21.1 · ajouter #debug à l'adresse pour afficher les mesures du capteur -->
 <script src="inclinaison.js"></script>
 <script src="niveaux.js"></script>
 <script src="physique.js"></script>

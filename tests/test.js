@@ -1,17 +1,17 @@
 // Vérifications sans navigateur : node tests/test.js
 const assert = require("assert");
-const { NIVEAUX, lireNiveau } = require("../niveaux.js");
+const { NIVEAUX, PARTIES, lireNiveau } = require("../niveaux.js");
 const { Physique } = require("../physique.js");
 
 // 1. Chaque niveau et chaque salle bonus se lit et a une solution (parcours en largeur sur les cases).
-function atteignables(n, plan, depuis) {
+function atteignables(n, plan, depuis, evite = []) {
   const ouvert = (c, l, dc, dl) => {
     if (dc === 1) return plan[2 * l + 1][3 * (c + 1)] !== "|";
     if (dc === -1) return plan[2 * l + 1][3 * c] !== "|";
     if (dl === 1) return plan[2 * (l + 1)][3 * c + 1] !== "-";
     return plan[2 * l][3 * c + 1] !== "-";
   };
-  const d = [Math.floor(depuis.x), Math.floor(depuis.y)], vus = new Set([d.join()]), file = [d];
+  const d = [Math.floor(depuis.x), Math.floor(depuis.y)], vus = new Set([d.join(), ...evite]), file = [d];
   while (file.length) {
     const [c, l] = file.shift();
     for (const [dc, dl] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
@@ -34,7 +34,7 @@ for (const brut of NIVEAUX) {
     const caseFaux = `${Math.floor(faux.x + faux.l / 2 - 0.5)},${Math.floor(faux.y + faux.h / 2)}`;
     assert(zone.has(caseFaux), `${n.nom} : le passage secret est inaccessible`);
     const zs = atteignables(s, brut.secret.plan, s.depart);
-    assert([2, 3, 4].every(k => s.portails.some(p => p.niveau === k && zs.has(caseDe(p)))), `${n.nom} : sorties secrètes inaccessibles`);
+    assert([1, 2, 3].every(k => s.portails.some(p => p.niveau === k && zs.has(caseDe(p)))), `${n.nom} : sorties secrètes inaccessibles`);
     console.log(`  ✓ passage secret → « ${s.nom} », sorties vers les niveaux ${s.portails.map(p => p.niveau).join(", ")} accessibles`);
   }
   console.log(`✓ ${n.nom} : ${n.colonnes}×${n.lignes} cases, ${n.murs.length} murs, solution trouvée`
@@ -43,23 +43,41 @@ for (const brut of NIVEAUX) {
     const salle = n.salles[i];
     assert(s.plan.every(l => l.length === s.plan[0].length), `${salle.nom} : lignes de longueurs différentes`);
     assert(salle.bonus, `Salle ${salle.nom} : il manque l'étoile B`);
-    assert(["bouchons", "teleporteur", "multibille"].includes(salle.typeBonus), `Salle ${salle.nom} : bonus inconnu « ${salle.typeBonus} »`);
+    if (s.cle) assert(["violet", "or", "argent", "orange"].includes(salle.cle), `${salle.nom} : couleur de bille inconnue « ${s.cle} »`);
+    else assert(["bouchons", "teleporteur", "multibille", "invincible"].includes(salle.typeBonus), `Salle ${salle.nom} : bonus inconnu « ${salle.typeBonus} »`);
     const z = atteignables(salle, s.plan, salle.depart);
     assert(z.has(caseDe(salle.bonus)) && z.has(caseDe(salle.arrivee)), `Salle ${salle.nom} : étoile ou sortie inaccessible`);
     console.log(`  ✓ salle bonus « ${salle.nom} » : ${salle.colonnes}×${salle.lignes}, étoile et sortie accessibles`);
   });
 }
 
-// Astéroïdes : un vrai couloir (3 cases au moins), qui évite la case de départ.
+// Dossiers : chaque niveau (sauf le tutoriel) est rangé une seule fois.
+assert.deepStrictEqual(PARTIES.flatMap(p => p.niveaux).sort((a, b) => a - b), NIVEAUX.map((_, i) => i).filter(i => !NIVEAUX[i].tutoriel), "niveau absent d'un dossier, ou rangé deux fois");
+// Usine : chemin sans acide, murs électriques posés sur de vrais murs, flammes sur le chemin.
+for (const brut of NIVEAUX.filter(b => b.theme === "usine")) {
+  const n = lireNiveau(brut);
+  assert(n.pieges.length && n.electriques.length && n.flammes.length, `${n.nom} : il manque l'acide, l'électricité ou les flammes`);
+  assert(n.salles.some(s => s.typeBonus === "invincible"), `${n.nom} : pas de labyrinthe d'invincibilité`);
+  for (const m of n.electriques) assert(n.murs.some(w => m.x >= w.x - 1e-9 && m.y >= w.y - 1e-9 && m.x + m.l <= w.x + w.l + 1e-9 && m.y + m.h <= w.y + w.h + 1e-9), `${n.nom} : mur électrique dans le vide`);
+  assert(atteignables(n, brut.plan, n.depart, n.pieges.concat(n.roses).map(caseDe)).has(caseDe(n.arrivee)), `${n.nom} : l'acide bloque le seul chemin`);
+  for (const r of n.roses) assert(atteignables(n, brut.plan, n.depart, n.pieges.map(caseDe)).has(caseDe(r)), `${n.nom} : l'acide bloque un trou rose`);
+  console.log(`✓ ${n.nom} : ${n.pieges.length} flaques d'acide, ${n.electriques.length} murs électriques, ${n.flammes.length} murs de flammes`);
+}
+// L'invincibilité n'existe que dans la deuxième partie.
+for (const i of PARTIES[0].niveaux.concat(0)) assert(!(NIVEAUX[i].salles || []).some(s => s.bonus === "invincible"), "invincibilité hors de la deuxième partie");
+// Boss : départ sur la plateforme noire, aucun trou au début, nids accessibles, loin de la plateforme et de la sortie.
 for (const brut of NIVEAUX) {
   const n = lireNiveau(brut);
-  for (const a of n.asteroides) {
-    assert(a.fin - a.debut >= 2, `${n.nom} : couloir trop court pour un astéroïde`);
-    const [c, l] = [Math.floor(n.depart.x), Math.floor(n.depart.y)];
-    const [long, rang] = a.horizontal ? [c, l] : [l, c];
-    assert(!(rang === a.rang && long >= a.debut && long <= a.fin), `${n.nom} : un astéroïde passe sur le départ`);
+  if (!n.plateforme.length) continue;
+  const zone = atteignables(n, brut.plan, n.depart);
+  assert(n.plateforme.some(p => p.join() === caseDe(n.depart)), `${n.nom} : le départ n'est pas sur la plateforme`);
+  assert(!n.pieges.length && !n.mobiles.length && n.nids.length, `${n.nom} : pièges au départ, ou aucun nid`);
+  for (const d of n.nids) {
+    assert(zone.has(caseDe(d)), `${n.nom} : nid inaccessible`);
+    assert(Math.hypot(d.x - n.depart.x, d.y - n.depart.y) >= 3 && Math.hypot(d.x - n.arrivee.x, d.y - n.arrivee.y) > 1.5, `${n.nom} : nid trop près du départ ou de la sortie`);
   }
-  if (n.asteroides.length) console.log(`✓ ${n.nom} : ${n.asteroides.length} astéroïdes, couloirs corrects`);
+  assert(atteignables(n, brut.plan, n.depart, n.nids.map(caseDe)).size > n.nids.length && atteignables(n, brut.plan, n.depart, n.nids.map(caseDe)).has(caseDe(n.arrivee)), `${n.nom} : pas de chemin qui évite tous les nids`);
+  console.log(`✓ ${n.nom} : plateforme de ${n.plateforme.length} cases, ${n.nids.length} nids, aucun piège au départ`);
 }
 
 // 2. La bille ne traverse jamais un mur, même à pleine vitesse et tablette très penchée.

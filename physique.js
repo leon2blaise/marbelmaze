@@ -95,23 +95,7 @@ const Physique = (() => {
     a.vx -= j * nx; a.vy -= j * ny; b.vx += j * nx; b.vy += j * ny;
   }
 
-  // Choc contre un obstacle rond en mouvement (astéroïde), bien plus lourd que la bille : lui ne dévie pas.
-  // La bille est repoussée, sans jamais entrer dans un mur. Renvoie vrai si elle est coincée
-  // entre l'obstacle et un mur : c'est alors à l'obstacle de reculer.
-  function contreObstacle(b, o, murs) {
-    let dx = b.x - o.x, dy = b.y - o.y, d = Math.hypot(dx, dy);
-    const min = b.rayon + o.rayon;
-    if (d >= min) return false;
-    if (d < 1e-9) { dx = 1; dy = 0; d = 1; b.x = o.x; }
-    const nx = dx / d, ny = dy / d;
-    b.x = o.x + nx * min; b.y = o.y + ny * min;
-    const vn = (b.vx - o.vx) * nx + (b.vy - o.vy) * ny;
-    if (vn < 0) { b.vx -= 1.7 * vn * nx; b.vy -= 1.7 * vn * ny; }
-    for (const m of murs) collision(b, m);
-    return Math.hypot(b.x - o.x, b.y - o.y) < min - 0.01 && o.vx * nx + o.vy * ny > 0;
-  }
-
-  return { REGLAGES, creerBille, avancer, dansLeTrou, entreBilles, contreObstacle };
+  return { REGLAGES, creerBille, avancer, dansLeTrou, entreBilles };
 })();
 
 if (typeof module !== "undefined") module.exports = { Physique };
