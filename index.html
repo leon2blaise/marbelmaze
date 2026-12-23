@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Marble Maze</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #fff;
+               font-family: system-ui, sans-serif; overflow: hidden; touch-action: none; }
+  #info { position: absolute; top: 24px; width: 100%; text-align: center; pointer-events: none; }
+  h1 { margin: 0; font-size: 42px; }
+  p { margin: 8px 0 0; opacity: .6; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<div id="info">
+  <h1>Marble Maze</h1>
+  <p>En construction : fais glisser ton doigt pour pousser la bille</p>
+  <p id="version"></p>
+</div>
+<canvas id="jeu"></canvas>
+<script>
+// Page d'attente : sert à vérifier que le raccourci du menu et le déploiement marchent.
+const VERSION = "0.0.1";
+document.getElementById("version").textContent = "version " + VERSION;
+const cv = document.getElementById("jeu"), ctx = cv.getContext("2d");
+let W, H; const b = { x: 0, y: 0, vx: 0, vy: 0, r: 28 };
+function taille() { W = cv.width = innerWidth; H = cv.height = innerHeight; b.x = W / 2; b.y = H / 2; }
+addEventListener("resize", taille); taille();
+let doigt = null;
+cv.addEventListener("pointerdown", e => doigt = { x: e.clientX, y: e.clientY });
+cv.addEventListener("pointermove", e => { if (doigt) { b.vx += (e.clientX - doigt.x) * .05; b.vy += (e.clientY - doigt.y) * .05; doigt = { x: e.clientX, y: e.clientY }; } });
+addEventListener("pointerup", () => doigt = null);
+(function boucle() {
+  b.vx *= .985; b.vy *= .985; b.x += b.vx; b.y += b.vy;
+  if (b.x < b.r || b.x > W - b.r) { b.vx *= -.7; b.x = Math.max(b.r, Math.min(W - b.r, b.x)); }
+  if (b.y < b.r || b.y > H - b.r) { b.vy *= -.7; b.y = Math.max(b.r, Math.min(H - b.r, b.y)); }
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+  const g = ctx.createRadialGradient(b.x - 9, b.y - 9, 3, b.x, b.y, b.r);
+  g.addColorStop(0, "#d8ecff"); g.addColorStop(1, "#2f6fd0");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 7); ctx.fill();
+  requestAnimationFrame(boucle);
+})();
+</script>
+</body>
+</html>
