@@ -5,59 +5,162 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <title>Marble Maze</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #000; color: #fff;
-               font-family: system-ui, sans-serif; overflow: hidden; touch-action: none; }
-  #info { position: absolute; top: 24px; width: 100%; text-align: center; pointer-events: none; }
-  h1 { margin: 0; font-size: 42px; }
-  p { margin: 8px 0 0; opacity: .6; }
-  #mesures { font-family: monospace; font-size: 18px; }
+  html, body { margin: 0; height: 100%; background: #111; color: #fff;
+               font-family: system-ui, sans-serif; overflow: hidden; touch-action: none;
+               user-select: none; -webkit-user-select: none; }
   canvas { display: block; }
+  .bandeau { position: absolute; top: 6px; padding: 4px 14px; border-radius: 14px;
+             background: rgba(0,0,0,0.45); font-size: 20px; pointer-events: none; }
+  #niveau { left: 74px; }
+  #boutonMenu { position: absolute; top: 6px; left: 12px; width: 52px; height: 38px; border-radius: 14px;
+                border: none; background: rgba(0,0,0,0.55); color: #fff; font-size: 24px; line-height: 1; }
+  #boutonMenu:active { background: rgba(40,40,40,0.9); }
+  body.au-menu .bandeau, body.au-menu #boutonMenu { display: none; }
+  /* Menu des niveaux */
+  #menu { position: absolute; inset: 0; overflow-y: auto; touch-action: pan-y;
+          background: radial-gradient(ellipse at top, #12305a 0%, #0c1a2e 55%, #070d18 100%); text-align: center; }
+  #menu[hidden] { display: none; }
+  #menu h1 { margin: 30px 0 4px; font-size: 64px; letter-spacing: 2px; color: #fff;
+             text-shadow: 0 4px 0 #1f5fd1, 0 8px 18px rgba(0,0,0,0.6); }
+  #menu .sous-titre { margin: 0 0 28px; font-size: 22px; color: #9fc1ff; }
+  #cartes { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; padding: 0 12px 30px; }
+  .carte-niveau { font: inherit; color: #fff; background: #10243f; border: 2px solid #1f5fd1; border-radius: 22px;
+                  padding: 12px 12px 16px; width: 286px; text-align: left; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+  .carte-niveau:active { transform: scale(0.97); background: #163056; }
+  .carte-niveau canvas { display: block; margin: 0 auto 10px; border-radius: 12px; }
+  .carte-niveau .numero { font-size: 15px; text-transform: uppercase; letter-spacing: 1px; color: #7fb4ff; }
+  .carte-niveau .nom { font-size: 24px; font-weight: 700; margin: 2px 0 4px; }
+  .carte-niveau .details { font-size: 17px; color: #ffd0e8; }
+  .carte-niveau .record-carte { margin-top: 8px; font-size: 18px; color: #ffd98a; font-variant-numeric: tabular-nums; }
+  #chrono { right: 12px; font-variant-numeric: tabular-nums; font-size: 24px; font-weight: 600; }
+  #statut { left: 50%; transform: translateX(-50%); color: #ffd0e8; white-space: nowrap; }
+  #reserve { position: fixed; right: 14px; bottom: 6px; display: flex; gap: 12px; z-index: 5; }
+  #reserve[hidden] { display: none; }
+  .bonus-reserve { font: inherit; font-size: 20px; font-weight: 700; display: flex; align-items: center; gap: 8px;
+                   padding: 6px 18px; border-radius: 18px; border: 3px solid #ff5fb4; background: rgba(40,8,32,0.92);
+                   color: #fff; box-shadow: 0 0 14px rgba(255,95,180,0.6); touch-action: none; }
+  .bonus-reserve .icone { font-size: 28px; }
+  .bonus-reserve .nombre { color: #ffd98a; }
+  .bonus-reserve:active { background: #ff5fb4; }
+  .bonus-reserve:disabled { opacity: 0.4; box-shadow: none; }
+  body.au-menu #reserve { display: none; }
+  #annonce { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); max-width: 80%;
+             padding: 10px 22px; border-radius: 16px; background: rgba(58,15,46,0.92);
+             border: 2px solid #ff5fb4; font-size: 22px; text-align: center; pointer-events: none; }
+  #annonce[hidden] { display: none; }
+  #mesures { left: 50%; transform: translateX(-50%); font-family: monospace; font-size: 15px; }
+  #fin { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+         background: rgba(0,0,0,0.45); }
+  #fin[hidden] { display: none; }
+  .carte { background: #0c1a2e; border: 2px solid #1f5fd1; border-radius: 22px; padding: 28px 56px;
+           text-align: center; box-shadow: 0 12px 40px rgba(0,0,0,0.6); }
+  .carte h2 { margin: 0 0 6px; font-size: 52px; color: #ffd98a; }
+  #fin.perdu .carte h2 { color: #ff6b6b; }
+  #fin.perdu .carte { border-color: #ff6b6b; }
+  #temps { font-size: 40px; font-variant-numeric: tabular-nums; }
+  #record { margin: 4px 0 10px; opacity: 0.8; font-size: 18px; }
+  #points { min-width: 420px; margin: 0 auto 14px; font-size: 18px; text-align: left; }
+  .ligne-points { display: flex; justify-content: space-between; gap: 24px; padding: 3px 0;
+                  border-bottom: 1px solid rgba(255,255,255,0.08); font-variant-numeric: tabular-nums; }
+  .ligne-points .moins { color: #ff8a7a; }
+  .ligne-points.total { border: none; padding-top: 8px; font-size: 24px; font-weight: 700; color: #ffd98a; }
+  #inscription { display: flex; flex-direction: column; gap: 10px; align-items: center; margin-bottom: 10px; font-size: 18px; }
+  #inscription[hidden] { display: none; }
+  .ligne-nom { display: flex; gap: 10px; }
+  #inscription input { font: inherit; font-size: 30px; font-weight: 700; letter-spacing: 6px; text-align: center;
+                       width: 190px; padding: 6px 12px; border-radius: 12px; border: 2px solid #ffd23f;
+                       background: #fff; color: #000; caret-color: transparent; }
+  #clavier { display: flex; flex-direction: column; gap: 6px; align-items: center; }
+  #clavier .rang { display: flex; gap: 6px; }
+  #clavier button { font: inherit; font-size: 22px; font-weight: 700; width: 46px; height: 50px; border-radius: 10px;
+                    border: none; background: #2a3c58; color: #fff; padding: 0; }
+  #clavier button:active { background: #1f5fd1; }
+  #clavier button.large { width: 98px; font-size: 18px; }
+  #clavier button:disabled { opacity: 0.4; }
+  /* Avec le clavier : résultat à gauche, nom et clavier à droite */
+  .carte.avec-clavier { display: grid; grid-template-columns: auto auto; column-gap: 40px; align-items: start; padding: 22px 36px; }
+  .carte.avec-clavier > * { grid-column: 1; }
+  .carte.avec-clavier h2 { font-size: 44px; }
+  .carte.avec-clavier #inscription { grid-column: 2; grid-row: 1 / span 4; margin: 0; align-self: center; }
+  .carte.avec-clavier #inscrit, .carte.avec-clavier .boutons { grid-column: 1 / span 2; }
+  #inscription button, #boutonHof, #fermerHof { font: inherit; font-size: 20px; padding: 10px 22px; border-radius: 14px;
+                       border: none; background: #ffd23f; color: #2a1a00; font-weight: 700; }
+  #inscrit { min-height: 1.2em; margin-bottom: 12px; color: #3ef28a; font-size: 18px; }
+  #boutonHof { margin: -12px 0 26px; }
+  #hof { position: absolute; inset: 0; background: rgba(5,10,20,0.9); display: flex; justify-content: center;
+         align-items: flex-start; overflow-y: auto; touch-action: pan-y; }
+  #hof[hidden] { display: none; }
+  #hof .panneau { margin: 30px 16px; padding: 20px 30px 26px; background: #0c1a2e; border: 2px solid #ffd23f;
+                  border-radius: 22px; text-align: center; min-width: min(760px, 92vw); }
+  #hof h2 { margin: 0 0 10px; font-size: 40px; color: #ffd98a; }
+  #tablesHof { display: flex; flex-wrap: wrap; gap: 20px; justify-content: center; margin-bottom: 18px; }
+  #tablesHof section { min-width: 340px; }
+  #tablesHof h3 { margin: 8px 0; color: #9fc1ff; font-size: 20px; }
+  #tablesHof table { width: 100%; border-collapse: collapse; font-size: 17px; font-variant-numeric: tabular-nums; }
+  #tablesHof th { color: #9fc1ff; font-weight: 600; padding: 4px 6px; }
+  #tablesHof td { padding: 4px 6px; border-top: 1px solid rgba(255,255,255,0.08); }
+  #tablesHof td.pts { color: #ffd98a; font-weight: 700; }
+  #tablesHof .vide { opacity: 0.7; }
+  .carte-niveau.verrouille { opacity: 0.55; filter: grayscale(0.7); }
+  .carte-niveau.verrouille:active { transform: none; }
+  .carte-niveau .cadenas { margin-top: 8px; font-size: 18px; color: #fff; }
+  .boutons { display: flex; gap: 18px; justify-content: center; }
+  .boutons button { font: inherit; font-size: 26px; padding: 14px 34px; border-radius: 16px; border: none;
+                    background: #3ec46d; color: #06210f; font-weight: 700; }
+  .boutons button:active { background: #2fa458; }
+  .boutons button.secondaire { background: #3a4a63; color: #fff; }
+  .boutons button.secondaire:active { background: #2c394d; }
 </style>
 </head>
 <body>
-<div id="info">
-  <h1>Marble Maze</h1>
-  <p id="consigne"></p>
-  <p id="mesures"></p>
-  <p id="version"></p>
-</div>
 <canvas id="jeu"></canvas>
+<button id="boutonMenu" aria-label="Menu des niveaux">☰</button>
+<div id="niveau" class="bandeau"></div>
+<div id="chrono" class="bandeau">00:00.0</div>
+<div id="statut" class="bandeau" hidden></div>
+<div id="annonce" hidden></div>
+<div id="reserve" hidden></div>
+<div id="mesures" class="bandeau" hidden></div>
+<div id="fin" hidden>
+  <div class="carte">
+    <h2>Gagné !</h2>
+    <div id="temps"></div>
+    <div id="record"></div>
+    <div id="points"></div>
+    <div id="inscription" hidden>
+      <label for="nom">🏆 Hall of fame ! Ton nom (5 lettres) :</label>
+      <div class="ligne-nom">
+        <input id="nom" maxlength="5" autocomplete="off" readonly inputmode="none">
+        <button id="enregistrer">OK</button>
+      </div>
+      <div id="clavier"></div>
+    </div>
+    <div id="inscrit"></div>
+    <div class="boutons">
+      <button id="menuFin" class="secondaire">Menu</button>
+      <button id="rejouer" class="secondaire">Rejouer</button>
+      <button id="suivant">Niveau suivant</button>
+    </div>
+  </div>
+</div>
+<div id="menu" hidden>
+  <h1>Marble Maze</h1>
+  <p class="sous-titre">Choisis ton niveau</p>
+  <button id="boutonHof">🏆 Hall of fame</button>
+  <div id="cartes"></div>
+</div>
+<div id="hof" hidden>
+  <div class="panneau">
+    <h2>🏆 Hall of fame</h2>
+    <div id="tablesHof"></div>
+    <button id="fermerHof">Fermer</button>
+  </div>
+</div>
+<!-- Version 0.8.0 · ajouter #debug à l'adresse pour afficher les mesures du capteur -->
 <script src="inclinaison.js"></script>
-<script>
-// Page d'essai de la passerelle : la bille roule quand on penche la tablette.
-const VERSION = "0.1.0";
-document.getElementById("version").textContent = "version " + VERSION;
-const consigne = document.getElementById("consigne"), mesures = document.getElementById("mesures");
-const cv = document.getElementById("jeu"), ctx = cv.getContext("2d");
-let W, H; const b = { x: 0, y: 0, vx: 0, vy: 0, r: 28 };
-function taille() { W = cv.width = innerWidth; H = cv.height = innerHeight; b.x = W / 2; b.y = H / 2; }
-addEventListener("resize", taille); taille();
-
-const inclinaison = Inclinaison.demarrer(cv);
-let precedent = performance.now();
-(function boucle(t) {
-  const dt = Math.min((t - precedent) / 1000, 1 / 20); precedent = t;
-  const g = inclinaison.lire();                // gravité dans le plan de l'écran, m/s²
-  const PIXELS_PAR_METRE = 1500;
-  b.vx += g.x * PIXELS_PAR_METRE * dt * 0.6; b.vy += g.y * PIXELS_PAR_METRE * dt * 0.6;
-  b.vx *= 0.99; b.vy *= 0.99;
-  b.x += b.vx * dt; b.y += b.vy * dt;
-  if (b.x < b.r || b.x > W - b.r) { b.vx *= -0.5; b.x = Math.max(b.r, Math.min(W - b.r, b.x)); }
-  if (b.y < b.r || b.y > H - b.r) { b.vy *= -0.5; b.y = Math.max(b.r, Math.min(H - b.r, b.y)); }
-
-  consigne.textContent = inclinaison.source === "capteur"
-    ? "Penche la tablette pour faire rouler la bille"
-    : "Pas de capteur : glisse le doigt ou utilise les flèches du clavier";
-  mesures.textContent = inclinaison.source + "  gx " + g.x.toFixed(2) + "  gy " + g.y.toFixed(2)
-    + (inclinaison.orientation ? "  écran " + inclinaison.orientation : "")
-    + (inclinaison.erreur ? "  ⚠ " + inclinaison.erreur : "");
-
-  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
-  const d = ctx.createRadialGradient(b.x - 9, b.y - 9, 3, b.x, b.y, b.r);
-  d.addColorStop(0, "#d8ecff"); d.addColorStop(1, "#2f6fd0");
-  ctx.fillStyle = d; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 7); ctx.fill();
-  requestAnimationFrame(boucle);
-})(precedent);
-</script>
+<script src="niveaux.js"></script>
+<script src="physique.js"></script>
+<script src="jeu.js"></script>
+<script>Jeu.demarrer();</script>
 </body>
 </html>

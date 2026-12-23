@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Parcours de test</title></head>
+<body>
+<!-- Test du déroulement d'une partie (trous roses, salles, bonus, téléporteur).
+     Lancement : chrome --headless --allow-file-access-from-files --virtual-time-budget=60000 --dump-dom tests/parcours.html -->
+<canvas id="jeu"></canvas>
+<div id="niveau"></div><div id="chrono"></div><div id="statut"></div><div id="annonce"></div><div id="reserve" hidden></div><div id="mesures"></div>
+<div id="fin" hidden><div id="temps"></div><div id="record"></div><button id="menuFin"></button><button id="rejouer"></button><button id="suivant"></button></div>
+<button id="boutonMenu"></button><div id="menu" hidden><button id="boutonHof"></button><div id="cartes"></div></div>
+<div id="points"></div><div class="carte"><div id="inscription" hidden><input id="nom"><button id="enregistrer"></button><div id="clavier"></div></div></div><div id="inscrit"></div>
+<div id="hof" hidden><div id="tablesHof"></div><button id="fermerHof"></button></div>
+<pre id="resultat">EN COURS</pre>
+<script>location.hash = "niveau2";</script>
+<script src="../inclinaison.js"></script>
+<script src="../niveaux.js"></script>
+<script src="../physique.js"></script>
+<script src="../jeu.js"></script>
+<script>
+Jeu.demarrer();
+const T = Jeu.pourTests, lignes = [], echecs = [];
+// Temps simulé : le jeu avance image par image, sans dépendre du navigateur.
+const attendre = async ms => { T.avancer(ms / 1000); };
+const verifier = (ok, texte) => { lignes.push((ok ? "✓ " : "✗ ") + texte); if (!ok) echecs.push(texte); };
+// Pose la bille, attend la fin de la chute et de l'apparition.
+async function poser(p) { T.placer(p.x, p.y); await attendre(900); }
+
+(async () => {
+  await attendre(200);
+  const P = T.principal();
+  const salle = type => P.salles.findIndex(s => s.typeBonus === type);
+  const [iTele, iMulti] = ["teleporteur", "multibille"].map(salle);
+  verifier(!T.debloque(1) && !T.debloque(2), "au premier lancement, les niveaux 2 et 3 sont verrouillés");
+  T.placer(P.depart.x + 0.2, P.depart.y); await attendre(100);         // démarre la partie
+  verifier(T.lire().etat === "enCours", "la partie démarre quand la bille bouge");
+
+  // Piège sans bonus : retour au départ
+  await poser(P.pieges[0]);
+  let e = T.lire();
+  verifier(e.principal && e.chutes === 1 && Math.hypot(e.x - P.depart.x, e.y - P.depart.y) < 0.3, "trou rouge → retour au départ, 1 chute");
+
+  // Trou rose → salle Téléporteur
+  await poser(P.roses[iTele]);
+  e = T.lire();
+  verifier(!e.principal && e.zone === "Téléporteur", "trou rose 1 → salle bonus Téléporteur");
+  const S1 = T.zone();
+  await poser(S1.arrivee);
+  e = T.lire();
+  verifier(e.principal && e.teleports === 0, "sortir sans l'étoile ne donne pas de bonus");
+  verifier(e.roses.includes(iTele), "le trou rose utilisé est refermé");
+  await poser(P.roses[iTele]);
+  verifier(T.lire().principal, "on ne peut pas retourner dans une salle déjà visitée");
+
+  // Téléporteur : nouvelle partie, salle avec l'étoile → bonus mis en réserve
+  document.getElementById("rejouer").click();
+  T.placer(P.depart.x + 0.2, P.depart.y); await attendre(100);
+  await poser(P.roses[iTele]);
+  const S1b = T.zone();
+  T.placer(S1b.bonus.x, S1b.bonus.y); await attendre(100);
+  verifier(T.lire().bonusPris, "l'étoile se ramasse");
+  await poser(S1b.pieges[0]);
+  e = T.lire();
+  verifier(!e.principal && Math.hypot(e.x - S1b.depart.x, e.y - S1b.depart.y) < 0.3 && e.bonusPris, "trou rouge dans la salle → départ de la salle, étoile gardée");
+  await poser(S1b.arrivee);
+  e = T.lire();
+  verifier(e.principal && e.teleports === 0 && e.reserve.teleporteur === 1, "sortie avec l'étoile → téléporteur en réserve, pas encore actif");
+  const bouton = () => document.querySelector('#reserve .bonus-reserve[data-type="teleporteur"]');
+  verifier(bouton() && !document.getElementById("reserve").hidden, "un bouton « Téléporteur » apparaît à l'écran");
+  await poser(P.pieges[2]);
+  e = T.lire();
+  verifier(Math.hypot(e.x - P.depart.x, e.y - P.depart.y) < 0.3 && e.reserve.teleporteur === 1, "tant qu'on ne l'active pas, un trou rouge renvoie au départ");
+  bouton().dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  await attendre(50);
+  e = T.lire();
+  verifier(e.teleports === 1 && e.reserve.teleporteur === 0 && !bouton(), "toucher le bouton active le téléporteur (réserve vide)");
+  await poser(P.pieges[2]);
+  e = T.lire();
+  const loinDuDepart = Math.hypot(e.x - P.depart.x, e.y - P.depart.y) > 0.5;
+  const surUnAutre = P.pieges.some(p => p !== P.pieges[2] && Math.hypot(e.x - p.x, e.y - p.y) < 0.05);
+  verifier(e.teleports === 0 && loinDuDepart && surUnAutre, "trou rouge → la bille ressort par un autre trou rouge");
+  await attendre(300);
+  verifier(T.lire().etat === "enCours", "elle ne retombe pas aussitôt dans le trou de sortie");
+  await poser(P.pieges[2]);
+  e = T.lire();
+  verifier(Math.hypot(e.x - P.depart.x, e.y - P.depart.y) < 0.3, "téléporteur utilisé : le trou suivant renvoie au départ");
+
+  // Multi-bille, billes perdues, arrivée de plusieurs billes, points, hall of fame
+  document.getElementById("rejouer").click();
+  T.placer(P.depart.x + 0.2, P.depart.y); await attendre(100);
+  await poser(P.roses[iMulti]);
+  verifier(T.lire().zone === "Multi-bille", "trou rose → salle bonus Multi-bille");
+  T.placer(T.zone().bonus.x, T.zone().bonus.y); await attendre(100);
+  await poser(T.zone().arrivee);
+  e = T.lire();
+  verifier(e.principal && e.billes === 3, "sortie avec l'étoile → 3 billes en jeu");
+  await poser(P.pieges[0]);
+  e = T.lire();
+  verifier(e.billes === 2 && e.perdues === 1 && e.chutes === 1, "une bille dans un trou alors qu'il en reste : elle est perdue");
+  await poser(P.arrivee);
+  e = T.lire();
+  verifier(e.billes === 1 && e.arrivees === 1 && e.etat === "enCours", "une bille arrivée : la partie continue avec l'autre");
+  await poser(P.arrivee);
+  e = T.lire();
+  verifier(e.etat === "gagne" && e.arrivees === 2, "la dernière bille arrivée termine le niveau (2 billes sauvées)");
+  const attendu = T.calculerPoints({ temps: e.fin.temps, chutes: 1, billes: 2 }, P.objectif).total;
+  verifier(e.fin.score === attendu && attendu === 2000 + Math.round(Math.max(0, P.objectif - e.fin.temps) * 20) - 100,
+    `points : 2 billes × 1000 + temps − 1 chute × 100 = ${e.fin.score}`);
+  verifier(!document.getElementById("inscription").hidden, "le score entre au hall of fame : on demande le nom");
+  const touches = [...document.querySelectorAll("#clavier button")];
+  verifier(touches.length === 27, "un clavier tactile s'affiche pour le nom (26 lettres + effacer)");
+  document.getElementById("nom").value = "";
+  for (const l of "TESTEUR") touches.find(b => b.textContent === l).click();
+  verifier(document.getElementById("nom").value === "TESTE", "le nom est limité à 5 lettres");
+  touches.find(b => b.textContent === "⌫").click();
+  touches.find(b => b.textContent === "S").click();
+  document.getElementById("enregistrer").click();
+  verifier(T.lireHof(1)[0]?.nom === "TESTS" && T.lireHof(1)[0].score === e.fin.score, "le score est inscrit au hall of fame du niveau 2");
+  verifier(T.debloque(2), "niveau 2 terminé → le niveau 3 se débloque");
+
+  // Menu des niveaux
+  document.getElementById("boutonMenu").click();
+  verifier(T.lire().etat === "menu" && !document.getElementById("menu").hidden, "le bouton ☰ ouvre le menu");
+  verifier(document.querySelectorAll(".carte-niveau").length === NIVEAUX.length, "le menu montre une carte par niveau");
+  verifier(document.querySelectorAll(".carte-niveau.verrouille").length === 2, "niveaux 2 et 4 verrouillés (niveaux 1 et 3 jamais terminés)");
+  document.getElementById("boutonHof").click();
+  verifier(document.getElementById("tablesHof").textContent.includes("TESTS"), "le hall of fame affiche le score");
+  document.getElementById("fermerHof").click();
+  document.querySelectorAll(".carte-niveau")[0].click();
+  verifier(T.principal().numero === 0 && T.lire().etat === "pret" && document.getElementById("menu").hidden, "toucher une carte lance ce niveau");
+
+  // Niveau 1 : passage secret dans le bord droit, salle secrète, 3 sorties vers les niveaux 2, 3, 4
+  for (const k of [2, 3, 4]) {
+    T.jouer(0);
+    const N1 = T.principal(), faux = N1.secrets[0];
+    T.placer(N1.depart.x + 0.2, N1.depart.y); await attendre(100);
+    const yMur = faux.y + faux.h / 2;
+    T.placer(faux.x - 0.3, yMur); await attendre(50);
+    // On penche vers la droite : la bille traverse le faux mur
+    Jeu.pourTests.forcerPente = { x: 4, y: 0 };
+    await attendre(1000);
+    Jeu.pourTests.forcerPente = null;
+    e = T.lire();
+    if (k === 2) {
+      verifier(e.zone === "Passage secret", "niveau 1 : la bille traverse le faux mur du bord → salle secrète");
+      verifier(T.zone().portails.length === 3, "la salle secrète a 3 trous de sortie");
+    }
+    const p = T.zone().portails.find(p => p.niveau === k);
+    await poser(p);
+    e = T.lire();
+    verifier(T.principal().numero === k - 1 && e.etat === "pret" && e.principal, `sortie « ${k} » → niveau ${k} (${T.principal().nom})`);
+  }
+  T.jouer(0);
+  const N1b = T.principal();
+  T.placer(N1b.depart.x + 0.2, N1b.depart.y); await attendre(100);
+  Jeu.pourTests.forcerPente = { x: 0, y: -4 };       // contre un vrai mur du bord : on ne passe pas
+  T.placer(N1b.depart.x, N1b.depart.y); await attendre(1000);
+  Jeu.pourTests.forcerPente = null;
+  verifier(T.lire().principal && T.lire().y > 0, "les vrais murs du bord, eux, arrêtent la bille");
+
+  // Niveau 3 : trous mobiles
+  T.jouer(2);
+  const V = T.principal();
+  verifier(V.theme === "volcan" && V.mobiles.length > 0, "niveau 3 : décor volcan, avec des trous mouvants");
+  T.placer(V.depart.x + 0.2, V.depart.y); await attendre(100);
+  verifier(V.mobiles.every(m => T.etatMobile(m, T.temps()).phase === "dort"), "au début, tous les trous mouvants dorment");
+  const reveils = V.mobiles.map(m => m.reveil).sort((a, b) => a - b);
+  verifier(new Set(reveils).size === reveils.length, `ils se réveillent un par un (${reveils.join(", ")} s)`);
+  const attendrePhase = async (m, phase) => {
+    for (let i = 0; i < 1200 && T.etatMobile(m, T.temps()).phase !== phase; i++) await attendre(50);
+  };
+  for (const type of ["effondrement", "rebouche"]) {
+    // Le trou de ce type qui se réveille le plus tôt
+    const m = V.mobiles.filter(x => x.type === type).sort((a, b) => a.reveil - b.reveil)[0];
+    const ferme = type === "effondrement" ? "fissure" : "ferme";
+    T.placer(V.depart.x, V.depart.y); await attendrePhase(m, ferme);
+    const avant = T.lire().chutes;
+    T.placer(m.x, m.y); await attendre(150);
+    verifier(T.lire().chutes === avant && T.lire().etat === "enCours", `${type} fermé : la bille passe`);
+    T.placer(V.depart.x, V.depart.y); await attendrePhase(m, "ouvert");
+    T.placer(m.x, m.y); await attendre(150);
+    verifier(T.lire().chutes === avant + 1, `${type} ouvert : la bille tombe`);
+    await attendre(800);
+  }
+
+  // Niveau 3 : bouchons gagnés, gardés en réserve, utilisés au moment voulu
+  T.jouer(2);
+  const V2 = T.principal();
+  verifier(V2.salles.length === 2 && P.salles.length === 2, "2 trous roses par niveau");
+  T.placer(V2.depart.x + 0.2, V2.depart.y); await attendre(100);
+  await poser(V2.roses[V2.salles.findIndex(s => s.typeBonus === "bouchons")]);
+  verifier(T.lire().zone === "Bouchons", "niveau 3 : trou rose → salle bonus Bouchons");
+  T.placer(T.zone().bonus.x, T.zone().bonus.y); await attendre(100);
+  await poser(T.zone().arrivee);
+  e = T.lire();
+  verifier(e.principal && !e.bouchons && e.reserve.bouchons === 1, "sortie avec l'étoile → bouchons en réserve, pas encore actifs");
+  await attendre(4000);
+  verifier(T.lire().reserve.bouchons === 1, "la réserve se garde aussi longtemps qu'on veut");
+  T.utiliser("bouchons");
+  e = T.lire();
+  verifier(e.bouchons && e.reserve.bouchons === 0, "on active les bouchons quand on veut");
+  const chutesAvant = e.chutes;
+  T.placer(V2.pieges[0].x, V2.pieges[0].y); await attendre(500);
+  verifier(T.lire().chutes === chutesAvant, "trou bouché : la bille passe dessus");
+  T.placer(V2.depart.x, V2.depart.y);
+  await attendre(10000);
+  verifier(!T.lire().bouchons, "les bouchons disparaissent après 10 s");
+  await poser(V2.pieges[0]);
+  verifier(T.lire().chutes === chutesAvant + 1, "après les bouchons, les trous refont tomber");
+
+  // Niveau 4 : l'océan (trous qui aspirent, poissons qui mangent les billes)
+  T.jouer(3);
+  const O = T.principal();
+  verifier(O.theme === "ocean" && O.poissons.length === 4 && O.salles.length === 2, "niveau 4 : océan, 4 poissons, 2 trous roses");
+  verifier(new Set(T.poissons().map(f => f.espece.nom)).size === 4, `4 espèces de poissons (${T.poissons().map(f => f.espece.nom).join(", ")})`);
+  T.placer(O.depart.x + 0.2, O.depart.y); await attendre(100);
+  // Aspiration : posée près d'un trou (sans mur entre les deux), la bille est attirée et tombe.
+  const trou = O.pieges.find(p => T.aspiration(p.x + 0.45, p.y).x < -0.01) || O.pieges.find(p => T.aspiration(p.x - 0.45, p.y).x > 0.01);
+  const cote = T.aspiration(trou.x + 0.45, trou.y).x < -0.01 ? 0.45 : -0.45;
+  let avant = T.lire().chutes;
+  T.placer(trou.x + cote, trou.y); await attendre(1500);
+  verifier(T.lire().chutes === avant + 1, "un trou d'eau aspire la bille posée à côté");
+  const loin = T.aspiration(trou.x + 1.5, trou.y);
+  verifier(loin.x === 0 && loin.y === 0, "loin des trous, aucune aspiration");
+  const auBord = Math.hypot(...Object.values(T.aspiration(trou.x + 0.23, trou.y)));
+  verifier(auBord > 0.5 && auBord < 2, `en longeant le mur, une petite pente suffit à résister (${auBord.toFixed(2)} m/s²)`);
+  // Poissons : ils nagent, sans jamais entrer dans la case de départ
+  const p0 = T.lire().poissons;
+  let auDepart = false;
+  for (let i = 0; i < 40; i++) {
+    T.placer(O.depart.x, O.depart.y); await attendre(500);
+    auDepart ||= T.lire().poissons.some(f => Math.floor(f.x) === Math.floor(O.depart.x) && Math.floor(f.y) === Math.floor(O.depart.y));
+  }
+  const p1 = T.lire().poissons;
+  verifier(p1.some((f, i) => Math.hypot(f.x - p0[i].x, f.y - p0[i].y) > 0.5), "les poissons se promènent");
+  verifier(!auDepart && T.lire().etat === "enCours", "ils n'entrent jamais dans la case de départ (on y est en sécurité)");
+  // Un poisson mange la dernière bille : game over
+  const f = T.poissons()[0];
+  T.placer(f.x, f.y); await attendre(600);
+  e = T.lire();
+  verifier(e.etat === "perdu" && e.mangees === 1 && e.billes === 0, "un poisson mange la bille : elle ne revient pas");
+  verifier(!document.getElementById("fin").hidden && document.getElementById("record").textContent.includes("poisson")
+    && document.getElementById("suivant").hidden, "écran « Game over » (sans « Niveau suivant »)");
+  // Avec le multi-bille, un poisson ne mange qu'une bille : on continue avec les autres
+  document.getElementById("rejouer").click();
+  verifier(T.lire().etat === "pret" && T.lire().billes === 1, "« Rejouer » relance le niveau");
+  T.placer(O.depart.x + 0.2, O.depart.y); await attendre(100);
+  const iM = O.salles.findIndex(s => s.typeBonus === "multibille");
+  await poser(O.roses[iM]);
+  T.placer(T.zone().bonus.x, T.zone().bonus.y); await attendre(100);
+  await poser(T.zone().arrivee);
+  verifier(T.lire().billes === 3, "multi-bille dans l'océan : 3 billes");
+  const g = T.poissons()[1];
+  T.placer(g.x, g.y, 0); await attendre(600);
+  e = T.lire();
+  verifier(e.mangees === 1 && e.billes === 2 && e.etat === "enCours", "un poisson mange une bille : la partie continue avec les 2 autres");
+
+  lignes.push(echecs.length ? `ÉCHEC : ${echecs.length} vérification(s)` : "TOUT EST BON");
+  document.getElementById("resultat").textContent = lignes.join("\n");
+})().catch(err => { document.getElementById("resultat").textContent = lignes.join("\n") + "\nERREUR " + err.stack; });
+</script>
+</body></html>
