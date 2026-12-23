@@ -36,6 +36,13 @@ const Jeu = (() => {
       sol: ["#3cc4f0", "#1667b3"], cadre: "#04203a", eau: true, murs: "glace", trousEau: true, aspire: true,
       ombreBille: "0,30,70", arrivee: ["#ffd23f", "#3a2a00"], depart: "rgba(255,255,255,0.6)",
     },
+    espace: {
+      sol: ["#1a2050", "#080a1c"], cadre: "#03040c", nebuleuse: true, etoiles: true, trousNoirs: true, aspire: true,
+      bloc: ["#56708f", "#b4cbe6", "#86a3c4", "#26364c", "#394e69"], ombreMur: "rgba(70,220,255,0.3)",
+      ombreBille: "0,0,0", arrivee: ["#3ef28a", "#062a18"], depart: "rgba(200,225,255,0.6)",
+      aspiration: { portee: 1.4, force: 20 },          // les trous noirs attirent de plus loin
+      tourbillon: { piege: "rgba(255,165,80,0.5)", arrivee: "rgba(110,255,175,0.55)" },
+    },
   };
 
   // Niveau aquatique : tous les trous aspirent l'eau (et la bille) autour d'eux.
@@ -43,6 +50,10 @@ const Jeu = (() => {
     portee: 0.8,     // en cases : au-delà, plus d'aspiration
     force: 20,       // cases/s² au bord du trou (≈ 1,7 m/s², une petite pente suffit à résister)
   };
+  function aspirationZone() { return (THEMES[zone.theme] || THEMES.classique).aspiration || ASPIRATION; }
+  // Astéroïdes : ils font l'aller-retour dans un couloir droit, décalés vers leur droite pour qu'on
+  // puisse les croiser en longeant le mur d'en face. En cases et cases/s.
+  const ASTEROIDE = { rayon: 0.15, ecart: 0.2, vitesse: 1.3 };
   // Poissons : ils se promènent de case en case dans les couloirs, et mangent les billes.
   // Chaque espèce a son allure : vitesse (cases/s), taille, et distance à laquelle elle mange.
   const ESPECES = [
@@ -140,6 +151,16 @@ const Jeu = (() => {
     k.beginPath(); k.arc(x, y, r * 1.04, 0, 2 * Math.PI); k.stroke();
   }
 
+  // Trou noir (x, y, r en pixels) : disque de matière brûlante autour d'un cœur tout noir.
+  const NOIR_PIEGE = ["255,150,50", "#ffe0a0"], NOIR_ROSE = ["255,80,180", "#ffd0ec"], NOIR_ARRIVEE = ["50,240,140", "#d0ffe4"];
+  function trouNoir(k, x, y, r, [halo, anneau] = NOIR_PIEGE) {
+    const lueur = k.createRadialGradient(x, y, r * 0.8, x, y, r * 1.6);
+    lueur.addColorStop(0, `rgba(${halo},0.95)`); lueur.addColorStop(0.4, `rgba(${halo},0.4)`); lueur.addColorStop(1, `rgba(${halo},0)`);
+    k.fillStyle = lueur; k.beginPath(); k.arc(x, y, r * 1.6, 0, 2 * Math.PI); k.fill();
+    k.fillStyle = "#000"; k.beginPath(); k.arc(x, y, r, 0, 2 * Math.PI); k.fill();
+    k.strokeStyle = anneau; k.lineWidth = Math.max(1, r * 0.1); k.stroke();
+  }
+
   const cv = document.getElementById("jeu"), ctx = cv.getContext("2d");
   const ui = {
     niveau: document.getElementById("niveau"),
@@ -178,7 +199,7 @@ const Jeu = (() => {
   let debut, finTemps, chutes, arrivees, perdues;
   let rosesUtilises, salleCourante, bonusPris, bouchonsJusqua, teleports;
   let reserve = { bouchons: 0, teleporteur: 0 };   // bonus gagnés, utilisables au moment voulu
-  let poissons = [], mangees = 0, hasardPoissons = 1;
+  let poissons = [], mangees = 0, hasardPoissons = 1, asteroides = [];
   let echelle, ox, oy, plateau;      // pixels par case, origine du plateau, image du plateau
   let maintenant = 0, paliers = new Set(), derniereFin = null;
 
@@ -221,9 +242,10 @@ const Jeu = (() => {
     vignette.style.width = L + "px"; vignette.style.height = H + "px";
     const record = lireRecord(n), meilleur = lireMeilleur(n);
     const details = [];
-    if (z.pieges.length) details.push(`${z.pieges.length} ${z.theme === "volcan" ? "cratères" : z.theme === "ocean" ? "trous d'eau" : "pièges"}`);
+    if (z.pieges.length) details.push(`${z.pieges.length} ${z.theme === "volcan" ? "cratères" : z.theme === "ocean" ? "trous d'eau" : z.theme === "espace" ? "trous noirs" : "pièges"}`);
     if (z.mobiles.length) details.push(`${z.mobiles.length} trous mouvants`);
     if (z.poissons.length) details.push(`${z.poissons.length} poissons`);
+    if (z.asteroides.length) details.push(`${z.asteroides.length} astéroïdes`);
     if (z.salles.length) details.push(`${z.salles.length} salles bonus`);
     carte.append(vignette, texte("div", "numero", `Niveau ${n + 1}`), texte("div", "nom", z.nom),
       texte("div", "details", details.join(" · ") || `${z.colonnes}×${z.lignes} cases`),
@@ -339,7 +361,7 @@ const Jeu = (() => {
     chutes = 0; arrivees = 0; perdues = 0; debut = null; finTemps = null;
     rosesUtilises = new Set(); bouchonsJusqua = 0; teleports = 0;
     reserve = { bouchons: 0, teleporteur: 0 };
-    mangees = 0; preparerPoissons(principal);
+    mangees = 0; preparerPoissons(principal); preparerAsteroides(principal);
     preparerMobiles(principal); paliers = new Set();
     ui.fin.hidden = true;
     ui.chrono.textContent = formater(0);
@@ -549,6 +571,41 @@ const Jeu = (() => {
     }
   }
 
+  // ---------- Niveau spatial : astéroïdes ----------
+  function preparerAsteroides(z) {
+    asteroides = z.asteroides.map((couloir, i) => {
+      const a = { ...couloir, rayon: ASTEROIDE.rayon, vitesse: ASTEROIDE.vitesse * (1 + 0.12 * (i % 3)), sens: 1, vx: 0, vy: 0, forme: i };
+      a.tour = 2 * (a.fin - a.debut + 2 * ASTEROIDE.ecart);
+      a.trajet = a.tour * ((i * 0.37) % 1);              // chacun part d'un endroit différent de son trajet
+      Object.assign(a, positionAsteroide(a));
+      return a;
+    });
+  }
+
+  // Le trajet est une boucle étroite : aller d'un côté du couloir, traversée au bout, retour de l'autre côté.
+  function positionAsteroide(a) {
+    const e = ASTEROIDE.ecart, L = a.fin - a.debut;
+    let s = a.trajet, long, large;
+    if (s < L) { long = s; large = e; }
+    else if ((s -= L) < 2 * e) { long = L; large = e - s; }
+    else if ((s -= 2 * e) < L) { long = L - s; large = -e; }
+    else { long = 0; large = s - L - e; }
+    long += a.debut + 0.5; large += a.rang + 0.5;
+    return a.horizontal ? { x: long, y: large } : { x: large, y: long };
+  }
+
+  function avancerAsteroides(dt, roulent) {
+    if (dt <= 0) return;
+    for (const a of asteroides) {
+      a.trajet = (a.trajet + a.sens * a.vitesse * dt + a.tour) % a.tour;
+      const p = positionAsteroide(a);
+      a.vx = (p.x - a.x) / dt; a.vy = (p.y - a.y) / dt; a.x = p.x; a.y = p.y;
+      let coince = false;
+      for (const b of roulent) if (Physique.contreObstacle(b, a, zone.murs)) coince = true;
+      if (coince) a.sens = -a.sens;                      // jamais de bille écrasée contre un mur
+    }
+  }
+
   // Les trous qui aspirent, dans la zone affichée (pas les trous bouchés, ni la sortie d'un téléport).
   function trousAspirants(b) {
     const T = THEMES[zone.theme] || THEMES.classique;
@@ -561,8 +618,9 @@ const Jeu = (() => {
 
   // Rien ne passe à travers un mur : on regarde quelques points entre la bille et le trou.
   function sansMur(a, p) {
-    for (let i = 1; i < 6; i++) {
-      const x = a.x + (p.x - a.x) * i / 6, y = a.y + (p.y - a.y) * i / 6;
+    const n = Math.max(6, Math.ceil(Math.hypot(p.x - a.x, p.y - a.y) / 0.1));   // plus serré que l'épaisseur d'un mur
+    for (let i = 1; i < n; i++) {
+      const x = a.x + (p.x - a.x) * i / n, y = a.y + (p.y - a.y) * i / n;
       if (zone.murs.some(m => x > m.x && x < m.x + m.l && y > m.y && y < m.y + m.h)) return false;
     }
     return true;
@@ -572,10 +630,11 @@ const Jeu = (() => {
   const ACCELERATION = (5 / 7) * Physique.REGLAGES.casesParMetre * Physique.REGLAGES.sensibilite;
   function aspiration(b) {
     let ax = 0, ay = 0;
+    const { portee, force } = aspirationZone();
     for (const p of trousAspirants(b)) {
       const dx = p.x - b.x, dy = p.y - b.y, d = Math.hypot(dx, dy);
-      if (d >= ASPIRATION.portee || d < 1e-6 || !sansMur(b, p)) continue;
-      const f = ASPIRATION.force * (1 - d / ASPIRATION.portee) / ACCELERATION;
+      if (d >= portee || d < 1e-6 || !sansMur(b, p)) continue;
+      const f = force * (1 - d / portee) / ACCELERATION;
       ax += (dx / d) * f; ay += (dy / d) * f;
     }
     return { x: ax, y: ay };
@@ -662,7 +721,7 @@ const Jeu = (() => {
 
     // Trous piégés : les fixes, et les trous mobiles quand ils sont ouverts
     if (bouchonsActifs()) return;
-    const loin = Math.max(RAYON_PIEGE + b.rayon, (THEMES[zone.theme] || THEMES.classique).aspire ? ASPIRATION.portee + 0.3 : 0);
+    const loin = Math.max(RAYON_PIEGE + b.rayon, (THEMES[zone.theme] || THEMES.classique).aspire ? aspirationZone().portee + 0.3 : 0);
     if (b.ignorer && !dedans(b.ignorer, loin)) b.ignorer = null;   // sortie du téléporteur
     const ouverts = zone.pieges.concat(zone.mobiles.filter(m => etatMobile(m, tempsPartie()).mortel));
     const piege = ouverts.find(p => p !== b.ignorer && dedans(p, RAYON_PIEGE));
@@ -706,6 +765,7 @@ const Jeu = (() => {
         }
         for (let a = 0; a < roulent.length; a++)
           for (let c = a + 1; c < roulent.length; c++) Physique.entreBilles(roulent[a], roulent[c]);
+        if (etat === "enCours" && zone === principal) avancerAsteroides(dt / 3, roulent);
       }
       if (etat === "pret" && billes.some(b => Math.hypot(b.x - zone.depart.x, b.y - zone.depart.y) > 0.05)) {
         etat = "enCours"; debut = t;
@@ -800,6 +860,7 @@ const Jeu = (() => {
     }
     if (T.lave) peindreLave(k, ox, oy, L, H, echelle);
     if (T.eau) peindreEau(k, ox, oy, L, H, echelle);
+    if (T.nebuleuse) peindreNebuleuse(k, ox, oy, L, H, echelle);
     if (T.etoiles) {                       // ciel étoilé
       let graine = 9;
       const hasard = () => ((graine = (graine * 16807) % 2147483647) / 2147483647);
@@ -823,6 +884,7 @@ const Jeu = (() => {
     }
     if (!z.arrivee) { /* salle secrète : pas d'arrivée */ }
     else if (T.trousEau) trouEau(k, px(z.arrivee), py(z.arrivee), RAYON_TROU * echelle, salle ? EAU_ROSE : EAU_ARRIVEE);
+    else if (T.trousNoirs) trouNoir(k, px(z.arrivee), py(z.arrivee), RAYON_TROU * echelle, salle ? NOIR_ROSE : NOIR_ARRIVEE);
     else if (!salle) trou(k, z.arrivee, RAYON_TROU, T.arrivee[0], T.arrivee[1]);
     else if (T.crateres) cratere(k, ox + z.arrivee.x * echelle, oy + z.arrivee.y * echelle, RAYON_TROU * echelle, 1, LAVE_ROSE);
     else trou(k, z.arrivee, RAYON_TROU, "#ff5fb4", "#4a1236");
@@ -831,6 +893,7 @@ const Jeu = (() => {
       if (!fermes.has(i)) {               // ouvert : trou rose, ou cratère de lave rose dans le volcan
         if (T.crateres) cratere(k, ox + r.x * echelle, oy + r.y * echelle, RAYON_TROU * echelle, 1, LAVE_ROSE);
         else if (T.trousEau) trouEau(k, px(r), py(r), RAYON_TROU * echelle, EAU_ROSE);
+        else if (T.trousNoirs) trouNoir(k, px(r), py(r), RAYON_TROU * echelle, NOIR_ROSE);
         else trou(k, r, RAYON_TROU, "#ff5fb4", "#4a1236");
         return;
       }
@@ -843,6 +906,7 @@ const Jeu = (() => {
     for (const p of z.pieges) {
       if (T.crateres) cratere(k, ox + p.x * echelle, oy + p.y * echelle, RAYON_PIEGE * echelle);
       else if (T.trousEau) trouEau(k, px(p), py(p), RAYON_PIEGE * echelle);
+      else if (T.trousNoirs) trouNoir(k, px(p), py(p), RAYON_PIEGE * echelle);
       else trou(k, p, RAYON_PIEGE, "#e5482f", "#3a0d0d");
     }
     // Départ : petit rond clair
@@ -1009,6 +1073,21 @@ const Jeu = (() => {
     k.restore();
   }
 
+  // Nébuleuse : grands nuages de gaz colorés, très doux, derrière les étoiles.
+  function peindreNebuleuse(k, ox, oy, L, H, echelle) {
+    let graine = 21;
+    const hasard = () => ((graine = (graine * 16807) % 2147483647) / 2147483647);
+    k.save(); k.beginPath(); k.rect(ox, oy, L, H); k.clip();
+    const teintes = ["120,60,200", "40,110,220", "200,50,140", "30,150,170"];
+    for (let i = 0; i < 16; i++) {
+      const x = ox + hasard() * L, y = oy + hasard() * H, r = echelle * (1 + hasard() * 1.8), teinte = teintes[i % 4];
+      const nuage = k.createRadialGradient(x, y, 0, x, y, r);
+      nuage.addColorStop(0, `rgba(${teinte},0.28)`); nuage.addColorStop(1, `rgba(${teinte},0)`);
+      k.fillStyle = nuage; k.fillRect(x - r, y - r, 2 * r, 2 * r);
+    }
+    k.restore();
+  }
+
   // Lave dorée : croûtes refroidies et fissures brillantes, dessin pseudo-aléatoire mais stable.
   function peindreLave(k, ox, oy, L, H, echelle) {
     let graine = 11;
@@ -1116,6 +1195,25 @@ const Jeu = (() => {
     }
   }
 
+  // Un astéroïde : caillou irrégulier qui tourne sur lui-même, avec quelques cratères.
+  function dessinerAsteroide(a, t) {
+    const x = ox + a.x * echelle, y = oy + a.y * echelle, r = a.rayon * echelle;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(t / 700 * (a.forme % 2 ? -1 : 1));
+    ctx.beginPath();
+    for (let i = 0; i < 11; i++) {
+      const angle = (i / 11) * 2 * Math.PI, rr = r * (1.04 + 0.12 * Math.sin(i * 2.9 + a.forme * 1.7));
+      i ? ctx.lineTo(rr * Math.cos(angle), rr * Math.sin(angle)) : ctx.moveTo(rr, 0);
+    }
+    ctx.closePath();
+    ctx.fillStyle = "#a9794f"; ctx.fill();
+    ctx.strokeStyle = "#ffd9a8"; ctx.lineWidth = Math.max(1.5, r * 0.12); ctx.stroke();
+    ctx.fillStyle = "rgba(60,35,18,0.7)";
+    for (const [cx, cy, cr] of [[-0.35, -0.25, 0.25], [0.35, 0.1, 0.2], [-0.1, 0.5, 0.17]]) {
+      ctx.beginPath(); ctx.arc(cx * r, cy * r, cr * r, 0, 2 * Math.PI); ctx.fill();
+    }
+    ctx.restore();
+  }
+
   // Un poisson glouton, selon son espèce : queue qui bat, bouche qui s'ouvre pour manger.
   function dessinerPoisson(f, t) {
     const E = f.espece;
@@ -1188,11 +1286,13 @@ const Jeu = (() => {
 
   function dessinerEffets(t) {
     const pulse = 0.5 + 0.5 * Math.sin(t / 250);
-    if ((THEMES[zone.theme] || THEMES.classique).aspire) {
+    const T = THEMES[zone.theme] || THEMES.classique;
+    if (T.aspire) {
+      const teintes = T.tourbillon || { piege: "rgba(235,252,255,0.7)", arrivee: "rgba(255,235,150,0.8)" };
       for (const p of trousAspirants()) {
         const rose = zone.roses.includes(p) || (zone !== principal && p === zone.arrivee);
         dessinerTourbillon(p, p === zone.arrivee || rose ? RAYON_TROU : RAYON_PIEGE, t,
-          rose ? "rgba(255,170,220,0.75)" : p === zone.arrivee ? "rgba(255,235,150,0.8)" : "rgba(235,252,255,0.7)");
+          rose ? "rgba(255,170,220,0.75)" : p === zone.arrivee ? teintes.arrivee : teintes.piege);
       }
     }
     for (const m of zone.mobiles) dessinerMobile(m, t);
@@ -1250,6 +1350,7 @@ const Jeu = (() => {
     dessinerEffets(t);
     for (const b of billes) dessinerBille(b, g);
     if (zone === principal) for (const f of poissons) dessinerPoisson(f, t);
+    if (zone === principal) for (const a of asteroides) dessinerAsteroide(a, t);
   }
 
   function dessinerBille(b, g) {
@@ -1313,7 +1414,7 @@ const Jeu = (() => {
       let t = precedent ?? 0;
       for (let i = 0; i < Math.round(secondes * 60); i++) etape(t += 1000 / 60);
     },
-    secret: () => principal.secret, utiliser, aspiration: (x, y) => aspiration({ x, y, ignorer: null }), poissons: () => poissons, principal: () => principal, zone: () => zone, montrerMenu, jouer, etatMobile, lireHof, debloque, calculerPoints,
+    secret: () => principal.secret, utiliser, aspiration: (x, y) => aspiration({ x, y, ignorer: null }), poissons: () => poissons, asteroides: () => asteroides, principal: () => principal, zone: () => zone, montrerMenu, jouer, etatMobile, lireHof, debloque, calculerPoints,
     temps: () => tempsPartie(),
   };
 

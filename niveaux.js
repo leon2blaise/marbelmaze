@@ -5,12 +5,14 @@
 //   P     trou rose : mène à une salle bonus (la 1re salle de « salles » pour le 1er P lu, etc.)
 //   B     bonus à ramasser (dans une salle bonus ; la sortie de la salle est son A)
 //   F     poisson (niveau aquatique) : part de cette case et se promène dans les couloirs
+//   M     astéroïde (niveau spatial) : fait l'aller-retour dans le plus long couloir droit passant par cette case,
+//         et repousse les billes ; il garde sa droite, on le croise en longeant le mur d'en face
 //   !  =  passage secret dans un mur (« ! » à la place d'un « | », « == » à la place d'un « -- ») :
 //         dessiné comme un mur, mais la bille passe au travers et entre dans la salle « secret »
 //   2…9   trou de sortie d'une salle secrète : mène directement au niveau de ce numéro
 //   E     effondrement : le sol se fissure, puis un trou s'ouvre un moment, puis se referme
 //   R     cratère qui se rebouche : ouvert la plupart du temps, la lave le bouche un moment
-// theme (facultatif) : « volcan » (décor volcanique) ou « ocean » (aquatique) ; les salles bonus prennent celui du niveau.
+// theme (facultatif) : « volcan » (décor volcanique) ou « ocean » (aquatique), « espace » (trous noirs) ; les salles bonus prennent celui du niveau.
 // sol (facultatif) : couleurs du sol en haut et en bas du plateau ; par défaut vert émeraude.
 // Chaque case fait 3 caractères de large (« +--» ou « |  »), et tous les plans d'un même
 // niveau doivent avoir des lignes de même longueur.
@@ -212,6 +214,63 @@ const NIVEAUX = [
       },
     ],
   },
+  {
+    nom: "L’espace",
+    // Trous noirs qui attirent de loin, astéroïdes (M) qui bousculent les billes.
+    theme: "espace",
+    plan: [
+      "+--+--+--+--+--+--+--+--+--+--+--+--+--+--+",
+      "|S         O        O      | P            |",
+      "+--+--+--+--+--+--+--+--+  +--+--+--+--+  +",
+      "|    M                  |  |    O         |",
+      "+  +  +--+  +--+  +--+  +  +  +--+--+--+  +",
+      "|  |          P|  |     |  | M|        |  |",
+      "+  +  +--+--+--+  +  +  +  +  +  +--+  +  +",
+      "| O|              |  | O|  |  |  |     |  |",
+      "+  +--+--+--+--+--+  +  +  +  +  +  +  +  +",
+      "|    M     O         |  |  |  |  |  |     |",
+      "+  +--+--+--+  +--+--+  +  +  +  +  +  +--+",
+      "|  |    M                  | O|          A|",
+      "+  +  +  +--+--+--+  +  +  +  +--+--+--+--+",
+      "|     |  |              |  |              |",
+      "+--+  +  +--+--+--+--+--+  +--+--+--+--+  +",
+      "|     |    M     O                        |",
+      "+--+--+--+--+--+--+--+--+--+--+--+--+--+--+",
+    ],
+    // Salles bonus, dans l’ordre des P du plan.
+    salles: [
+      {
+        nom: "Téléporteur",
+        bonus: "teleporteur",
+        plan: [
+          "+--+--+--+--+--+--+",
+          "|S                |",
+          "+--+--+--+--+--+  +",
+          "| O         | B|  |",
+          "+  +  +  +  +  +  +",
+          "|  |  |        | O|",
+          "+  +  +  +--+--+  +",
+          "| A|              |",
+          "+--+--+--+--+--+--+",
+        ],
+      },
+      {
+        nom: "Bouchons",
+        bonus: "bouchons",
+        plan: [
+          "+--+--+--+--+--+--+",
+          "|S | A|           |",
+          "+  +  +  +--+--+  +",
+          "|  |          B|  |",
+          "+  +--+--+--+--+  +",
+          "|              | O|",
+          "+  +  +--+--+  +  +",
+          "|          O      |",
+          "+--+--+--+--+--+--+",
+        ],
+      },
+    ],
+  },
 ];
 
 // Transforme un plan en données : taille en cases, murs (rectangles en unités de case),
@@ -224,7 +283,7 @@ function lireNiveau(niveau, epaisseur = 0.2, themeParent = "classique") {
     throw new Error(`Niveau « ${niveau.nom} » : plan mal formé`);
   const murs = [], e = epaisseur, demi = e / 2;
   let depart = null, arrivee = null;
-  const pieges = [], roses = [], mobiles = [], poissons = [], portails = [], secrets = [];
+  const pieges = [], roses = [], mobiles = [], poissons = [], portails = [], secrets = [], casesAsteroides = [];
   let bonus = null;
   // Les morceaux de mur qui se suivent sont fusionnés en un seul mur (dessin sans raccords).
   for (let l = 0; l <= lignes; l++) {
@@ -259,6 +318,7 @@ function lireNiveau(niveau, epaisseur = 0.2, themeParent = "classique") {
       const numero = contenu.match(/[2-9]/);
       if (numero) portails.push({ x: c + 0.5, y: l + 0.5, niveau: Number(numero[0]) });
       if (contenu.includes("F")) poissons.push({ x: c + 0.5, y: l + 0.5 });
+      if (contenu.includes("M")) casesAsteroides.push([c, l]);
       if (contenu.includes("B")) bonus = { x: c + 0.5, y: l + 0.5 };
       // Trous mobiles (leur rythme est géré par le jeu) ; rang = ordre de lecture dans le plan.
       if (contenu.includes("E")) mobiles.push({ x: c + 0.5, y: l + 0.5, type: "effondrement", rang: mobiles.length });
@@ -268,13 +328,28 @@ function lireNiveau(niveau, epaisseur = 0.2, themeParent = "classique") {
   if (!depart || (!arrivee && !portails.length)) throw new Error(`Niveau « ${niveau.nom} » : il manque S ou A`);
   if (roses.length !== (niveau.salles || []).length)
     throw new Error(`Niveau « ${niveau.nom} » : ${roses.length} trou(s) rose(s) pour ${(niveau.salles || []).length} salle(s)`);
+  const asteroides = casesAsteroides.map(([c, l]) => couloirDroit(plan, colonnes, lignes, c, l, depart));
   // Temps objectif (pour les points) : 1,5 s par case du plus court chemin, arrondi aux 5 s.
   const objectif = !arrivee ? 0 : Math.ceil((longueurChemin(plan, colonnes, lignes, depart, arrivee) * 1.5) / 5) * 5;
   return { nom: niveau.nom, objectif, sol: niveau.sol || ["#50c878", "#3aa862"],   // vert émeraude
-           colonnes, lignes, murs, depart, arrivee, pieges, roses, mobiles, poissons, portails, secrets, bonus, epaisseur, plan,
+           colonnes, lignes, murs, depart, arrivee, pieges, roses, mobiles, poissons, asteroides, portails, secrets, bonus, epaisseur, plan,
            secret: niveau.secret ? lireNiveau(niveau.secret, epaisseur, niveau.theme || themeParent) : null,
            theme: niveau.theme || themeParent, typeBonus: niveau.bonus || null,
            salles: (niveau.salles || []).map(s => lireNiveau(s, epaisseur, niveau.theme || themeParent)) };
+}
+
+// Le plus long couloir droit qui passe par une case, sans jamais inclure la case de départ :
+// { horizontal, debut, fin (cases, le long du couloir), rang (ligne ou colonne du couloir) }.
+function couloirDroit(plan, colonnes, lignes, c, l, depart) {
+  const libre = (cc, ll) => cc >= 0 && ll >= 0 && cc < colonnes && ll < lignes
+    && !(cc === Math.floor(depart.x) && ll === Math.floor(depart.y));
+  const passeH = cc => plan[2 * l + 1][3 * cc] === " ", passeV = ll => plan[2 * ll][3 * c + 1] === " ";
+  let g = c, d = c, h = l, b = l;
+  while (libre(g - 1, l) && passeH(g)) g--;
+  while (libre(d + 1, l) && passeH(d + 1)) d++;
+  while (libre(c, h - 1) && passeV(h)) h--;
+  while (libre(c, b + 1) && passeV(b + 1)) b++;
+  return d - g >= b - h ? { horizontal: true, debut: g, fin: d, rang: l } : { horizontal: false, debut: h, fin: b, rang: c };
 }
 
 // Nombre de cases du plus court chemin entre deux points (parcours en largeur).

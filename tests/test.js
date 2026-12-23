@@ -50,6 +50,18 @@ for (const brut of NIVEAUX) {
   });
 }
 
+// Astéroïdes : un vrai couloir (3 cases au moins), qui évite la case de départ.
+for (const brut of NIVEAUX) {
+  const n = lireNiveau(brut);
+  for (const a of n.asteroides) {
+    assert(a.fin - a.debut >= 2, `${n.nom} : couloir trop court pour un astéroïde`);
+    const [c, l] = [Math.floor(n.depart.x), Math.floor(n.depart.y)];
+    const [long, rang] = a.horizontal ? [c, l] : [l, c];
+    assert(!(rang === a.rang && long >= a.debut && long <= a.fin), `${n.nom} : un astéroïde passe sur le départ`);
+  }
+  if (n.asteroides.length) console.log(`✓ ${n.nom} : ${n.asteroides.length} astéroïdes, couloirs corrects`);
+}
+
 // 2. La bille ne traverse jamais un mur, même à pleine vitesse et tablette très penchée.
 const n = lireNiveau(NIVEAUX[0]);
 let traversees = 0;

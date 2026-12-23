@@ -120,7 +120,7 @@ async function poser(p) { T.placer(p.x, p.y); await attendre(900); }
   document.getElementById("boutonMenu").click();
   verifier(T.lire().etat === "menu" && !document.getElementById("menu").hidden, "le bouton ☰ ouvre le menu");
   verifier(document.querySelectorAll(".carte-niveau").length === NIVEAUX.length, "le menu montre une carte par niveau");
-  verifier(document.querySelectorAll(".carte-niveau.verrouille").length === 2, "niveaux 2 et 4 verrouillés (niveaux 1 et 3 jamais terminés)");
+  verifier(document.querySelectorAll(".carte-niveau.verrouille").length === 3, "niveaux 2, 4 et 5 verrouillés (niveaux 1, 3 et 4 jamais terminés)");
   document.getElementById("boutonHof").click();
   verifier(document.getElementById("tablesHof").textContent.includes("TESTS"), "le hall of fame affiche le score");
   document.getElementById("fermerHof").click();
@@ -252,6 +252,56 @@ async function poser(p) { T.placer(p.x, p.y); await attendre(900); }
   T.placer(g.x, g.y, 0); await attendre(600);
   e = T.lire();
   verifier(e.mangees === 1 && e.billes === 2 && e.etat === "enCours", "un poisson mange une bille : la partie continue avec les 2 autres");
+
+  // Niveau 5 : l'espace (trous noirs qui attirent de loin, astéroïdes qui bousculent)
+  T.jouer(4);
+  const E = T.principal();
+  verifier(E.theme === "espace" && E.asteroides.length === 5 && E.salles.length === 2, "niveau 5 : espace, 5 astéroïdes, 2 trous roses");
+  await attendre(1000);
+  verifier(T.lire().etat === "pret", "au départ, rien n'attire la bille : le chrono attend le joueur");
+  T.placer(E.depart.x + 0.2, E.depart.y); await attendre(100);
+  const noir = E.pieges[0];
+  verifier(Math.abs(T.aspiration(noir.x - 1.2, noir.y).x) > 0.1, "un trou noir attire à plus d'une case");
+  verifier(E.pieges.every(p => [[0.23, 0], [-0.23, 0], [0, 0.23], [0, -0.23]].every(([dx, dy]) =>
+    Math.hypot(...Object.values(T.aspiration(p.x + dx, p.y + dy))) < 2)), "en longeant le mur, on résiste à chaque trou noir");
+  avant = T.lire().chutes;
+  T.placer(noir.x - 0.9, noir.y); await attendre(3000);
+  verifier(T.lire().chutes === avant + 1, "un trou noir avale la bille laissée à côté");
+  // Les astéroïdes restent dans leur couloir et n'entrent jamais dans un mur
+  let sortis = 0; const vusA = T.asteroides().map(a => new Set());
+  for (let i = 0; i < 300; i++) {
+    T.placer(E.depart.x, E.depart.y); await attendre(100);
+    T.asteroides().forEach((a, j) => {
+      vusA[j].add(Math.floor(a.horizontal ? a.x : a.y));
+      if (E.murs.some(m => Math.hypot(a.x - Math.max(m.x, Math.min(a.x, m.x + m.l)), a.y - Math.max(m.y, Math.min(a.y, m.y + m.h))) < a.rayon - 0.01)) sortis++;
+    });
+  }
+  verifier(sortis === 0 && T.asteroides().every((a, j) => vusA[j].size === a.fin - a.debut + 1), "les astéroïdes parcourent tout leur couloir sans toucher les murs");
+  // Choc : posée juste devant, la bille est repoussée, sans tomber ni traverser un mur
+  let pousses = 0, dansMur = 0;
+  for (const a of T.asteroides()) {
+    T.placer(a.x + Math.sign(Math.round(a.vx)) * 0.3, a.y + Math.sign(Math.round(a.vy)) * 0.3);
+    const x0 = T.lire().x, y0 = T.lire().y;
+    for (let i = 0; i < 30; i++) {
+      await attendre(17); const b = T.lire();
+      if (E.murs.some(m => b.x > m.x && b.x < m.x + m.l && b.y > m.y && b.y < m.y + m.h)) dansMur++;
+    }
+    if (Math.hypot(T.lire().x - x0, T.lire().y - y0) > 0.2) pousses++;
+  }
+  verifier(pousses === 5 && dansMur === 0, `chaque astéroïde repousse la bille, sans la faire entrer dans un mur (${pousses}/5)`);
+  // Bille coincée au bout du couloir : l'astéroïde fait demi-tour au lieu de l'écraser
+  let ecrasee = 0;
+  for (const a of T.asteroides()) for (const [cote, bout] of [[1, a.fin + 0.73], [-1, a.debut + 0.27]]) {
+    Jeu.pourTests.forcerPente = a.horizontal ? { x: 4 * cote, y: 0 } : { x: 0, y: 4 * cote };
+    const large = a.rang + 0.5 + 0.2 * cote;
+    a.horizontal ? T.placer(bout, large) : T.placer(large, bout);
+    for (let i = 0; i < 400; i++) {
+      await attendre(17); const b = T.lire();
+      if (Math.hypot(b.x - a.x, b.y - a.y) < a.rayon + 0.17 - 0.08) ecrasee++;
+    }
+  }
+  Jeu.pourTests.forcerPente = null;
+  verifier(ecrasee === 0, "une bille coincée au bout d'un couloir n'est jamais écrasée");
 
   lignes.push(echecs.length ? `ÉCHEC : ${echecs.length} vérification(s)` : "TOUT EST BON");
   document.getElementById("resultat").textContent = lignes.join("\n");
