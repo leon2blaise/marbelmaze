@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Test du cours</title></head>
+<body>
+<!-- Chaque solution doit être acceptée, chaque code de départ refusé, et les erreurs bien expliquées. -->
+<pre id="resultat">EN COURS</pre>
+<script src="../cours/moteur.js"></script>
+<script src="../cours/programme.js"></script>
+<script src="../cours/chapitres/01-premier-programme.js"></script>
+<script src="../cours/chapitres/02-variables.js"></script>
+<script>
+(async () => {
+  const lignes = [], echecs = [];
+  const verifier = (ok, texte) => { lignes.push((ok ? "✓ " : "✗ ") + texte); if (!ok) echecs.push(texte); };
+  for (const [n, c] of Object.entries(CHAPITRES)) for (const e of c.etapes) {
+    if (e.type === "exercice") {
+      const bon = await Moteur.corriger(e, e.solution), depart = await Moteur.corriger(e, e.depart);
+      verifier(bon.reussi && !depart.reussi, `cours ${n}, « ${e.titre} » : solution acceptée, code de départ refusé`);
+    }
+    if (e.type === "essai" && e.langage === "js") verifier(!(await Moteur.executer(e.code)).erreur, `cours ${n}, ${e.id} : tourne sans erreur`);
+  }
+  const exo = id => Object.values(CHAPITRES).flatMap(c => c.etapes).find(e => e.id === id);
+  const triche = async (id, code) => !(await Moteur.corriger(exo(id), code)).reussi;
+  verifier(await triche("2-avance", "let x = 2;\nconst vitesse = 3;\nconsole.log(2);console.log(5);console.log(8);"), "positions écrites à la main : refusé");
+  verifier(await triche("2-score", 'const billes = 3;\nconst chutes = 4;\nconst points = 2600;\nconsole.log("Score : 2600 points");'), "score écrit à la main : refusé");
+  const erreur = async code => (await Moteur.executer(code)).erreur || {};
+  for (const [code, ligne, mot] of [
+    ['console.log(1);\nconsole.log("oups);', 2, "guillemet"], ['console.log("a";', 1, "parenthèse"], ["let a = 1;\nconsole.log(b);", 2, "« b » est inconnu"],
+    ["const a = 1;\n\na = 2;", 3, "constante"], ["vitese = 3;", 1, "« vitese » est inconnu"], ["let a = 1;\nlet a = 2;", 2, "existe déjà"],
+    ["while (true) {}", null, "s'arrête jamais"], ["while (true) console.log(1);", null, "sans fin"],
+  ]) { const e = await erreur(code); verifier(e.ligne === ligne && e.message.includes(mot), `erreur expliquée : ${mot}` + (e.ligne === ligne ? "" : ` (ligne ${e.ligne})`) + (e.message?.includes(mot) ? "" : ` → ${e.message}`)); }
+  verifier((await Moteur.executer('let name = "Zoé"; console.log(name);')).sortie[0] === "Zoé", "une variable peut s'appeler « name »");
+  document.getElementById("resultat").textContent = lignes.concat(echecs.length ? `${echecs.length} ÉCHEC(S)` : "COURS BON").join("\n");
+  // Lancé par tests/cours-navigateur.js : on lui envoie le résultat.
+  const port = new URLSearchParams(location.search).get("port");
+  if (port) fetch(`http://127.0.0.1:${port}/`, { method: "POST", mode: "no-cors", body: document.getElementById("resultat").textContent });
+})();
+</script>
+</body></html>
