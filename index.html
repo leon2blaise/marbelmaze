@@ -18,11 +18,14 @@
   body.au-menu .bandeau, body.au-menu #boutonMenu { display: none; }
   /* Menu des niveaux */
   #menu { position: absolute; inset: 0; overflow-y: auto; touch-action: pan-y;
-          background: radial-gradient(ellipse at top, #12305a 0%, #0c1a2e 55%, #070d18 100%); text-align: center; }
+          text-align: center; }
+  #cendres { position: absolute; inset: 0; display: none;
+             background: radial-gradient(ellipse at bottom, #5a160c 0%, #260b0c 45%, #0d0709 100%); }
+  body.au-menu #cendres { display: block; }
   #menu[hidden] { display: none; }
   #menu h1 { margin: 30px 0 4px; font-size: 64px; letter-spacing: 2px; color: #fff;
-             text-shadow: 0 4px 0 #1f5fd1, 0 8px 18px rgba(0,0,0,0.6); }
-  #menu .sous-titre { margin: 0 0 28px; font-size: 22px; color: #9fc1ff; }
+             text-shadow: 0 4px 0 #c2330f, 0 8px 18px rgba(0,0,0,0.6); }
+  #menu .sous-titre { margin: 0 0 28px; font-size: 22px; color: #ffc3a3; }
   #cartes { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; padding: 0 12px 30px; }
   .carte-niveau { font: inherit; color: #fff; background: #10243f; border: 2px solid #1f5fd1; border-radius: 22px;
                   padding: 12px 12px 16px; width: 286px; text-align: left; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
@@ -35,17 +38,18 @@
   #retourParties { position: absolute; top: 18px; left: 18px; font: inherit; font-size: 20px; padding: 10px 20px; border-radius: 14px;
                    border: 2px solid #1f5fd1; background: #10243f; color: #fff; }
   #retourParties[hidden] { display: none; }
-  /* Dossier : une carte à onglet, avec l'aperçu de ses niveaux */
-  .carte-partie { font: inherit; color: #fff; background: #17345c; border: 2px solid #ffd23f; border-radius: 6px 22px 22px 22px; position: relative;
-                  margin-top: 26px; padding: 18px 20px; text-align: left; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
-  .carte-partie::before { content: ""; position: absolute; left: -2px; top: -24px; width: 150px; height: 24px; background: #ffd23f; border-radius: 12px 12px 0 0; }
-  #cartes:has(.carte-partie) { align-items: flex-end; }
-  .carte-partie:active { transform: scale(0.98); }
-  .carte-partie .apercu { display: grid; grid-template-columns: repeat(3, 150px); gap: 8px; margin-bottom: 14px; }
-  .carte-partie canvas { display: block; border-radius: 8px; }
-  .carte-partie .nom { font-size: 30px; font-weight: 700; }
-  .carte-partie .details { font-size: 18px; color: #ffd0e8; margin: 4px 0; }
-  .carte-partie .record-carte { font-size: 20px; color: #ffd98a; }
+  /* Accueil : une carte par partie, avec sa bille de couleur (--teinte) */
+  #cartes:has(.carte-accueil) { gap: 28px; padding-top: 14px; }
+  .carte-accueil { font: inherit; color: #fff; width: 290px; box-sizing: border-box; padding: 26px 18px 24px; text-align: center; border-radius: 26px;
+                   background: rgba(18,10,14,0.78); border: 2px solid var(--teinte); box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+  .carte-accueil:active { transform: scale(0.97); background: rgba(45,24,26,0.9); }
+  .carte-accueil canvas { display: block; margin: 0 auto 16px; }
+  .carte-accueil .nom { font-size: 28px; font-weight: 700; margin: 0; }
+  .carte-accueil .details { font-size: 18px; color: #e8d3cc; margin: 6px 0; }
+  .carte-accueil .record-carte { font-size: 20px; color: var(--teinte); margin: 0; }
+  #reverrouiller { font: inherit; font-size: 18px; padding: 10px 22px; margin: 6px 0 30px; border-radius: 14px; color: #f0cfc4; background: rgba(18,10,14,0.78); border: 2px solid #7a3a2c; }
+  #reverrouiller.confirmer { color: #fff; background: #b3210f; border-color: #ff6a4a; }
+  #reverrouiller[hidden] { display: none; }
   #chrono { right: 12px; font-variant-numeric: tabular-nums; font-size: 24px; font-weight: 600; }
   #statut { left: 50%; transform: translateX(-50%); color: #ffd0e8; white-space: nowrap; }
   #reserve { position: fixed; right: 14px; bottom: 6px; display: flex; gap: 12px; z-index: 5; }
@@ -163,12 +167,14 @@
     </div>
   </div>
 </div>
+<canvas id="cendres"></canvas>
 <div id="menu" hidden>
   <button id="retourParties" hidden>← Parties</button>
   <h1 id="titreMenu">Marble Maze</h1>
   <p id="sousTitre" class="sous-titre">Choisis une partie</p>
   <button id="boutonHof">🏆 Hall of fame</button>
   <div id="cartes"></div>
+  <button id="reverrouiller">🔒 Reverrouiller les niveaux</button>
 </div>
 <div id="hof" hidden>
   <div class="panneau">
@@ -181,6 +187,7 @@
 <script src="inclinaison.js"></script>
 <script src="niveaux.js"></script>
 <script src="physique.js"></script>
+<script src="fonderie.js"></script>
 <script src="jeu.js"></script>
 <script>Jeu.demarrer();</script>
 </body>

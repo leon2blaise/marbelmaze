@@ -7,9 +7,11 @@
 //   B     bonus à ramasser (dans une salle bonus ; la sortie de la salle est son A)
 //   F     poisson (niveau aquatique) : part de cette case et se promène dans les couloirs
 //   #     plateforme noire (niveau du boss) : la grande araignée surgit dès que la bille en sort
+//         (avec « coulee: true » à côté du plan : la lave se met à couler, et un bras mécanique pose des murs)
 //   N     nid : le sol se fissure, une petite araignée en sort, et le trou devient un trou piégé
 //   :  ~  mur de flammes (« : » à la place d'un « | », « ~~ » à la place d'un « -- ») : s'allume et s'éteint en rythme
 //   electriques (à côté du plan) : murs électriques, la bille qui les touche repart du départ
+//                                 (invincible, elle passe au travers)
 //   !  =  passage secret dans un mur (« ! » à la place d'un « | », « == » à la place d'un « -- ») :
 //         dessiné comme un mur, mais la bille passe au travers et entre dans la salle « secret »
 //   1…9   trou de sortie d'une salle secrète : mène directement au niveau de ce numéro
@@ -35,7 +37,7 @@ const NIVEAUX = [
       "+  +  +--+--+--+--+--+  +",
       "|  |  |       O         |",
       "+  +  +  +--+--+--+  +  +",
-      "|     |  |A          |  !",
+      "|     |  |A          |  |",
       "+--+--+--+--+--+--+--+--+",
     ],
     salles: [
@@ -53,22 +55,6 @@ const NIVEAUX = [
         ],
       },
     ],
-    // Le « ! » du bord droit est un faux mur : la bille passe au travers et arrive ici.
-    secret: {
-      nom: "Passage secret",
-      theme: "secret",
-      plan: [
-        "+--+--+--+--+--+--+--+",
-        "|S    |      1|     2|",
-        "+--+  +  +--+--+  +  +",
-        "|     |  |        |  |",
-        "+  +--+  +  +--+--+  +",
-        "|        |  |       3|",
-        "+  +--+--+  +  +--+--+",
-        "|           |        |",
-        "+--+--+--+--+--+--+--+",
-      ],
-    },
   },
   {
     nom: "Les pièges",
@@ -384,12 +370,13 @@ const NIVEAUX = [
       "| O                        :        |",
       "+--+--+--+--+--+--+--+--+--+--+--+--+",
     ],
-    // Murs électriques : le mur à droite ou en bas de la case (colonne, ligne).
+    // Murs électriques : le mur à droite ou en bas de la case (colonne, ligne). Placés à l'écart du chemin principal ;
+    // la bille invincible passe au travers.
     electriques: [
-      { c: 2, l: 1, cote: "droite" },
-      { c: 3, l: 3, cote: "bas" },
-      { c: 5, l: 3, cote: "bas" },
-      { c: 8, l: 4, cote: "droite" },
+      { c: 1, l: 4, cote: "bas" },
+      { c: 5, l: 4, cote: "bas" },
+      { c: 9, l: 2, cote: "bas" },        // ces deux-là sont des raccourcis vers la sortie, quand on est invincible
+      { c: 10, l: 3, cote: "bas" },
     ],
     salles: [
       {
@@ -424,12 +411,42 @@ const NIVEAUX = [
       },
     ],
   },
+  {
+    nom: "La fonderie",
+    memoire: "p2-boss",
+    // Boss : dès que la bille quitte la zone noire, la lave inonde les couloirs derrière elle ;
+    // elle traverse les murs après 10 s de contact. Un bras mécanique pose des murs brûlants devant la bille (règles dans fonderie.js).
+    // Le labyrinthe a peu de raccourcis, mais assez de boucles pour que le bras laisse toujours un autre chemin.
+    theme: "fonderie",
+    coulee: true,
+    plan: [
+      "+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+",
+      "|S# ##   |           |  |              |     |",
+      "+--+--+  +--+  +  +  +  +  +--+  +--+  +  +  +",
+      "|        |     |  |     |     |     |     |  |",
+      "+  +--+  +  +  +  +--+  +--+  +--+  +--+  +  +",
+      "|        |  |           |        |           |",
+      "+  +  +--+  +--+  +--+  +  +--+  +  +  +--+  +",
+      "|  |  |                    |     |  |        |",
+      "+  +  +  +  +--+  +--+--+  +  +--+  +  +  +  +",
+      "|     |  |           | A         |     |  |  |",
+      "+  +  +  +  +--+--+  +--+  +--+  +--+  +  +  +",
+      "|  |  |     |     |                 |  |  |  |",
+      "+  +  +  +--+  +  +--+  +--+--+--+  +  +  +  +",
+      "|     |  |     |     |  |        |  |  |  |  |",
+      "+  +--+--+  +--+  +  +  +  +--+  +  +  +  +  +",
+      "|        |  |     |  |  |     |  |  |  |     |",
+      "+  +--+  +  +  +  +  +--+  +  +  +--+  +--+  +",
+      "|           |  |           |           |     |",
+      "+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+",
+    ],
+  },
 ];
 
 // Le menu range les niveaux dans des dossiers ; le tutoriel (0) a sa propre carte, à côté des dossiers.
 const PARTIES = [
   { nom: "Première partie", niveaux: [1, 2, 3, 4, 5] },
-  { nom: "Deuxième partie", niveaux: [6] },
+  { nom: "Deuxième partie", niveaux: [6, 7] },
 ];
 
 // Transforme un plan en données : taille en cases, murs (rectangles en unités de case),
@@ -493,8 +510,16 @@ function lireNiveau(niveau, epaisseur = 0.2, themeParent = "classique") {
   // Murs électriques : la partie dangereuse s'arrête avant les coins, pour ne pas mordre sur les couloirs voisins.
   const electriques = (niveau.electriques || []).map(({ c, l, cote }) => cote === "droite"
     ? { x: c + 1 - demi, y: l + 0.2, l: e, h: 0.6, vertical: true } : { x: c + 0.2, y: l + 1 - demi, l: 0.6, h: e, vertical: false });
+  // Les mêmes murs, percés à l'endroit des murs électriques : c'est ce que rencontre une bille invincible.
+  let mursPerces = murs;
+  for (const m of electriques) mursPerces = mursPerces.flatMap(w => {
+    if (m.x < w.x || m.y < w.y || m.x + m.l > w.x + w.l + 1e-9 || m.y + m.h > w.y + w.h + 1e-9 || (m.vertical ? w.h <= w.l : w.l <= w.h)) return [w];
+    return m.vertical ? [{ ...w, h: m.y - w.y }, { ...w, y: m.y + m.h, h: w.y + w.h - m.y - m.h }]
+      : [{ ...w, l: m.x - w.x }, { ...w, x: m.x + m.l, l: w.x + w.l - m.x - m.l }];
+  });
   // Temps objectif (pour les points) : 1,5 s par case du plus court chemin, arrondi aux 5 s.
   let objectif = !arrivee ? 0 : Math.ceil((longueurChemin(plan, colonnes, lignes, depart, arrivee) * 1.5) / 5) * 5;
+  if (niveau.coulee) objectif = Math.ceil(objectif * 1.6 / 5) * 5;      // le bras oblige à faire des détours
   const salles = (niveau.salles || []).map(s => lireNiveau(s, epaisseur, niveau.theme || themeParent));
   if (salles.some(s => s.cle)) {
     // Sortie à ouvrir : aller-retour du départ à chaque trou, et chemin par la bille dans chaque labyrinthe.
@@ -503,8 +528,8 @@ function lireNiveau(niveau, epaisseur = 0.2, themeParent = "classique") {
     const cases = salles.reduce((t, s, i) => t + 2 * chemin(ici, depart, roses[i]) + chemin(s, s.depart, s.bonus) + chemin(s, s.bonus, s.arrivee), 0);
     objectif = Math.ceil((cases * 1.5) / 5) * 5;
   }
-  return { nom: niveau.nom, tutoriel: !!niveau.tutoriel, objectif, sol: niveau.sol || ["#50c878", "#3aa862"],   // vert émeraude
-           colonnes, lignes, murs, depart, arrivee, pieges, roses, mobiles, poissons, plateforme, nids, flammes, electriques, portails, secrets, bonus, epaisseur, plan,
+  return { nom: niveau.nom, tutoriel: !!niveau.tutoriel, coulee: !!niveau.coulee, objectif, sol: niveau.sol || ["#50c878", "#3aa862"],   // vert émeraude
+           colonnes, lignes, murs, mursPerces, depart, arrivee, pieges, roses, mobiles, poissons, plateforme, nids, flammes, electriques, portails, secrets, bonus, epaisseur, plan,
            secret: niveau.secret ? lireNiveau(niveau.secret, epaisseur, niveau.theme || themeParent) : null,
            theme: niveau.theme || themeParent, typeBonus: niveau.bonus || null, cle: niveau.cle || null,
            salles };

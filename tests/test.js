@@ -2,6 +2,7 @@
 const assert = require("assert");
 const { NIVEAUX, PARTIES, lireNiveau } = require("../niveaux.js");
 const { Physique } = require("../physique.js");
+const { Fonderie } = require("../fonderie.js");
 
 // 1. Chaque niveau et chaque salle bonus se lit et a une solution (parcours en largeur sur les cases).
 function atteignables(n, plan, depuis, evite = []) {
@@ -59,16 +60,18 @@ for (const brut of NIVEAUX.filter(b => b.theme === "usine")) {
   assert(n.pieges.length && n.electriques.length && n.flammes.length, `${n.nom} : il manque l'acide, l'électricité ou les flammes`);
   assert(n.salles.some(s => s.typeBonus === "invincible"), `${n.nom} : pas de labyrinthe d'invincibilité`);
   for (const m of n.electriques) assert(n.murs.some(w => m.x >= w.x - 1e-9 && m.y >= w.y - 1e-9 && m.x + m.l <= w.x + w.l + 1e-9 && m.y + m.h <= w.y + w.h + 1e-9), `${n.nom} : mur électrique dans le vide`);
+  for (const m of n.electriques) assert(!n.mursPerces.some(w => m.x + m.l / 2 > w.x && m.x + m.l / 2 < w.x + w.l && m.y + m.h / 2 > w.y && m.y + m.h / 2 < w.y + w.h), `${n.nom} : une bille invincible ne traverse pas ce mur électrique`);
+  for (const m of n.electriques) assert(m.x > 0.5 && m.y > 0.5 && m.x + m.l < n.colonnes - 0.5 && m.y + m.h < n.lignes - 0.5, `${n.nom} : mur électrique sur le bord, la bille sortirait du plateau`);
   assert(atteignables(n, brut.plan, n.depart, n.pieges.concat(n.roses).map(caseDe)).has(caseDe(n.arrivee)), `${n.nom} : l'acide bloque le seul chemin`);
   for (const r of n.roses) assert(atteignables(n, brut.plan, n.depart, n.pieges.map(caseDe)).has(caseDe(r)), `${n.nom} : l'acide bloque un trou rose`);
-  console.log(`✓ ${n.nom} : ${n.pieges.length} flaques d'acide, ${n.electriques.length} murs électriques, ${n.flammes.length} murs de flammes`);
+  console.log(`✓ ${n.nom} : ${n.pieges.length} trous d'acide, ${n.electriques.length} murs électriques, ${n.flammes.length} murs de flammes`);
 }
 // L'invincibilité n'existe que dans la deuxième partie.
 for (const i of PARTIES[0].niveaux.concat(0)) assert(!(NIVEAUX[i].salles || []).some(s => s.bonus === "invincible"), "invincibilité hors de la deuxième partie");
 // Boss : départ sur la plateforme noire, aucun trou au début, nids accessibles, loin de la plateforme et de la sortie.
 for (const brut of NIVEAUX) {
   const n = lireNiveau(brut);
-  if (!n.plateforme.length) continue;
+  if (!n.plateforme.length || n.coulee) continue;
   const zone = atteignables(n, brut.plan, n.depart);
   assert(n.plateforme.some(p => p.join() === caseDe(n.depart)), `${n.nom} : le départ n'est pas sur la plateforme`);
   assert(!n.pieges.length && !n.mobiles.length && n.nids.length, `${n.nom} : pièges au départ, ou aucun nid`);
@@ -78,6 +81,53 @@ for (const brut of NIVEAUX) {
   }
   assert(atteignables(n, brut.plan, n.depart, n.nids.map(caseDe)).size > n.nids.length && atteignables(n, brut.plan, n.depart, n.nids.map(caseDe)).has(caseDe(n.arrivee)), `${n.nom} : pas de chemin qui évite tous les nids`);
   console.log(`✓ ${n.nom} : plateforme de ${n.plateforme.length} cases, ${n.nids.length} nids, aucun piège au départ`);
+}
+
+// Boss de la lave : départ dans un coin, sortie au milieu, long chemin ; un robot qui prend toujours le plus court chemin
+// doit pouvoir gagner à plusieurs vitesses, et le bras ne doit jamais l'enfermer.
+function robot(z, vitesse, hesitation) {
+  const e = Fonderie.creer(z), b = { x: z.depart.x, y: z.depart.y, rayon: Physique.REGLAGES.rayon }, dt = 1 / 20;
+  let vers = null, murs = 0, attente = 0, t = 0;
+  for (; t < 300; t += dt) {
+    if (vers && murs > vers.murs) { vers = null; attente = hesitation; }     // un mur vient de tomber : il réfléchit
+    if ((attente -= dt) <= 0) {
+      if (!vers) {
+        const c = Fonderie.chemin(e, b);
+        if (!c) return { fin: "enfermée", murs, t, e };
+        if (c.length < 2) return { fin: "gagné", murs, t, e };
+        vers = { c: Fonderie.lieu(z, c[1]), murs };
+      }
+      const dx = vers.c[0] + 0.5 - b.x, dy = vers.c[1] + 0.5 - b.y, d = Math.hypot(dx, dy), pas = Math.min(d, vitesse * dt);
+      if (d > 1e-6) { b.x += dx / d * pas; b.y += dy / d * pas; }
+      if (d - pas < 1e-6) vers = null;
+    }
+    const quoi = Fonderie.avancer(e, b, dt);
+    if (quoi === "pose") murs++;
+    if (quoi === "brulee") return { fin: "brûlée", murs, t, e };
+  }
+  return { fin: "trop long", murs, t, e };
+}
+for (const brut of NIVEAUX.filter(b => b.coulee)) {
+  const n = lireNiveau(brut), e = Fonderie.creer(n), long = Fonderie.chemin(e, n.depart).length - 1, sortie = Math.floor(n.arrivee.y) * n.colonnes + Math.floor(n.arrivee.x);
+  assert.strictEqual(caseDe(n.depart), "0,0", `${n.nom} : le départ n'est pas dans un coin`);
+  assert.strictEqual(caseDe(n.arrivee), `${(n.colonnes - 1) / 2},${(n.lignes - 1) / 2}`, `${n.nom} : la sortie n'est pas au milieu`);
+  assert.strictEqual(e.voisins[sortie].filter(([, k]) => !e.murs[k]).length, 1, `${n.nom} : la sortie doit avoir une seule entrée`);
+  assert(long >= 50, `${n.nom} : labyrinthe trop court (${long} cases)`);
+  const essais = [[0.55, 0.3], [0.65, 0.4], [0.8, 0.8], [1, 1], [1.3, 0.4], [1.8, 0.4], [2.3, 0.3]].map(([v, h]) => ({ v, ...robot(n, v, h) }));
+  for (const r of essais) assert(r.fin === "gagné" && r.murs >= 3, `${n.nom} : robot à ${r.v} case/s : ${r.fin}, ${r.murs} murs`);
+  assert(essais[1].e.fondus.includes(1), `${n.nom} : la lave n'a traversé aucun mur`);
+  assert.notStrictEqual(robot(n, 0.2, 0.5).fin, "gagné", `${n.nom} : la lave ne rattrape pas une bille très lente`);
+  // Un mur fond après 10 secondes de contact, pas avant
+  const f = Fonderie.creer(n), loin = { x: n.arrivee.x, y: n.arrivee.y, rayon: 0.17 };
+  let debut = null, fin = null;
+  const k = f.voisins[0].map(([, p]) => p).find(p => f.murs[p]);
+  for (let t = 0; t < 60 && fin === null; t += 0.05) {
+    Fonderie.avancer(f, loin, 0.05);
+    if (debut === null && f.chaleur[k] > 0) debut = t;
+    if (f.fondus[k]) fin = t;
+  }
+  assert(fin !== null && Math.abs(fin - debut - 10) < 0.2, `${n.nom} : le mur a fondu en ${fin - debut} s au lieu de 10`);
+  console.log(`✓ ${n.nom} : sortie à ${long} cases ; murs fondus en 10 s ; robot gagnant aux ${essais.length} vitesses (${essais.map(r => `${r.murs} murs en ${r.t.toFixed(0)} s`).join(", ")})`);
 }
 
 // 2. La bille ne traverse jamais un mur, même à pleine vitesse et tablette très penchée.

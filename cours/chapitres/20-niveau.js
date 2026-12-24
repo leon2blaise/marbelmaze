@@ -61,11 +61,11 @@ CHAPITRES[20] = {
       <div class="mission"><h3>Mission : votre niveau dans le vrai jeu</h3>
       <ol><li>Ouvrez <code>niveaux.js</code> et trouvez la fin du tableau <code>NIVEAUX</code> : c'est la ligne <code>];</code> juste avant le commentaire « Le menu range les niveaux dans des dossiers » ;</li>
       <li>avant cette ligne, collez votre niveau, <strong>de l'accolade ouvrante à l'accolade fermante</strong>, sans <code>const niveau =</code>, et terminez par une virgule : <code>},</code></li>
-      <li>juste en dessous, dans <code>PARTIES</code>, ajoutez son numéro à la deuxième partie : <code>niveaux: [6]</code> devient <code>niveaux: [6, 7]</code> ;</li>
-      <li>enregistrez, puis <a href="../index.html#niveau7" target="_blank">jouez à votre niveau</a> avec les flèches ;</li>
+      <li>juste en dessous, dans <code>PARTIES</code>, ajoutez son numéro à la deuxième partie : <code>niveaux: [6, 7]</code> devient <code>niveaux: [6, 7, 8]</code> ;</li>
+      <li>enregistrez, puis <a href="../index.html#niveau8" target="_blank">jouez à votre niveau</a> avec les flèches ;</li>
       <li>dans un terminal, lancez <code>./tests/lancer.sh</code> : le jeu vérifie votre niveau ;</li>
       <li>si tout est bon, lancez <code>./deploy.sh</code> et jouez-y sur la tablette !</li></ol>
-      <p>Dans le menu, votre niveau reste verrouillé tant que « L'usine d'acide » n'est pas terminée. Le lien ci-dessus y va directement.</p></div>
+      <p>Dans le menu, votre niveau reste verrouillé tant que le boss, « La fonderie », n'est pas battu. Le lien ci-dessus y va directement.</p></div>
       <h3>Pour aller plus loin</h3>
       <p>Ajoutez <code>theme: "volcan"</code>, <code>"ocean"</code> ou <code>"usine"</code> après le nom, et le décor change. Toutes les lettres possibles sont expliquées en haut de <code>niveaux.js</code> : poissons, flammes, trous qui s'ouvrent…</p>` },
     { type: "jeu", html: `<p>Comment <code>lireNiveau</code> trouve la taille du labyrinthe :</p>`,

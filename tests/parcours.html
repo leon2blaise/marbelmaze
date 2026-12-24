@@ -6,7 +6,7 @@
 <canvas id="jeu"></canvas>
 <div id="niveau"></div><div id="chrono"></div><div id="statut"></div><div id="annonce"></div><div id="conseil"></div><div id="reserve" hidden></div><div id="mesures"></div>
 <div id="fin" hidden><div id="temps"></div><div id="record"></div><button id="menuFin"></button><button id="rejouer"></button><button id="suivant"></button></div>
-<button id="boutonMenu"></button><div id="menu" hidden><button id="retourParties"></button><h1 id="titreMenu"></h1><p id="sousTitre"></p><button id="boutonHof"></button><div id="cartes"></div></div>
+<button id="boutonMenu"></button><canvas id="cendres"></canvas><div id="menu" hidden><button id="retourParties"></button><h1 id="titreMenu"></h1><p id="sousTitre"></p><button id="boutonHof"></button><div id="cartes"></div><button id="reverrouiller"></button></div>
 <div id="points"></div><div class="carte"><div id="inscription" hidden><input id="nom"><button id="enregistrer"></button><div id="clavier"></div></div></div><div id="inscrit"></div>
 <div id="hof" hidden><div id="tablesHof"></div><button id="fermerHof"></button></div>
 <pre id="resultat">EN COURS</pre>
@@ -14,6 +14,7 @@
 <script src="../inclinaison.js"></script>
 <script src="../niveaux.js"></script>
 <script src="../physique.js"></script>
+<script src="../fonderie.js"></script>
 <script src="../jeu.js"></script>
 <script>
 Jeu.demarrer();
@@ -99,6 +100,7 @@ async function partie1() {
   await poser(P.arrivee);
   e = T.lire();
   verifier(e.billes === 1 && e.arrivees === 1 && e.etat === "enCours", "une bille arrivée : la partie continue avec l'autre");
+  localStorage.setItem("marblemaze.nom", JSON.stringify("ANCIE"));   // nom gardé par une ancienne version du jeu
   await poser(P.arrivee);
   e = T.lire();
   verifier(e.etat === "gagne" && e.arrivees === 2, "la dernière bille arrivée termine le niveau (2 billes sauvées)");
@@ -108,7 +110,7 @@ async function partie1() {
   verifier(!document.getElementById("inscription").hidden, "le score entre au hall of fame : on demande le nom");
   const touches = [...document.querySelectorAll("#clavier button")];
   verifier(touches.length === 27, "un clavier tactile s'affiche pour le nom (26 lettres + effacer)");
-  document.getElementById("nom").value = "";
+  verifier(document.getElementById("nom").value === "", "le champ du nom est vide à chaque nouvelle inscription");
   for (const l of "TESTEUR") touches.find(b => b.textContent === l).click();
   verifier(document.getElementById("nom").value === "TESTE", "le nom est limité à 5 lettres");
   touches.find(b => b.textContent === "⌫").click();
@@ -124,6 +126,7 @@ async function partie1() {
   verifier(document.querySelectorAll(".carte-niveau.verrouille").length === 3, "niveaux 3, 4 et 5 verrouillés (niveaux 2, 3 et 4 jamais terminés)");
   document.getElementById("retourParties").click();
   verifier(document.querySelectorAll(".carte-partie").length === 2 && document.querySelectorAll(".carte-niveau").length === 1 && document.querySelector(".carte-niveau").textContent.includes("Tutoriel") && document.getElementById("cartes").textContent.includes("Première partie"), "l'accueil montre le tutoriel à part, à côté du dossier « Première partie »");
+  verifier(document.querySelectorAll(".carte-accueil canvas").length === 3 && !document.getElementById("cartes").textContent.includes("📁"), "à l'accueil : une bille de couleur par carte, plus de dossiers ni de labyrinthes");
   document.querySelector(".carte-partie").click();
   verifier(document.querySelectorAll(".carte-niveau").length === 5 && !document.getElementById("cartes").textContent.includes("Tutoriel"), "ouvrir le dossier montre les 5 niveaux, sans le tutoriel");
   document.getElementById("boutonHof").click();
@@ -132,7 +135,26 @@ async function partie1() {
   document.querySelectorAll(".carte-niveau")[0].click();
   verifier(T.principal().numero === 1 && T.lire().etat === "pret" && document.getElementById("menu").hidden, "toucher une carte lance ce niveau");
 
-  // Tutoriel : passage secret dans le bord droit, salle secrète, 3 sorties vers les niveaux 1, 2, 3
+  // Le tutoriel n'a plus de raccourci vers les niveaux 1, 2 et 3
+  T.jouer(0);
+  verifier(!T.principal().secret && T.principal().secrets.length === 0, "tutoriel : plus de passage secret");
+  // Le mécanisme existe toujours (« ! » et « secret » dans un plan) : on l'essaie sur un tutoriel modifié
+  const vraiTutoriel = NIVEAUX[0];
+  NIVEAUX[0] = { ...vraiTutoriel, plan: vraiTutoriel.plan.map((l, i) => i === 9 ? l.slice(0, -1) + "!" : l), secret: {
+      nom: "Passage secret",
+      theme: "secret",
+      plan: [
+        "+--+--+--+--+--+--+--+",
+        "|S    |      1|     2|",
+        "+--+  +  +--+--+  +  +",
+        "|     |  |        |  |",
+        "+  +--+  +  +--+--+  +",
+        "|        |  |       3|",
+        "+  +--+--+  +  +--+--+",
+        "|           |        |",
+        "+--+--+--+--+--+--+--+",
+      ],
+    } };
   for (const k of [1, 2, 3]) {
     T.jouer(0);
     const N1 = T.principal(), faux = N1.secrets[0];
@@ -153,6 +175,7 @@ async function partie1() {
     e = T.lire();
     verifier(T.principal().numero === k && e.etat === "pret" && e.principal, `sortie « ${k} » → niveau ${k} (${T.principal().nom})`);
   }
+  NIVEAUX[0] = vraiTutoriel;
   T.jouer(0);
   const N1b = T.principal();
   T.placer(N1b.depart.x + 0.2, N1b.depart.y); await attendre(100);
@@ -392,6 +415,15 @@ async function partie2() {
   verifier(U.theme === "usine" && U.salles.length === 2, "partie 2, niveau 1 : usine, 2 labyrinthes annexes");
   T.placer(D.x + 0.2, D.y); await attendre(100);
   const f0 = U.flammes[0], cf = { x: f0.x + f0.l / 2, y: f0.y + f0.h / 2 }, m0 = U.electriques[0];
+  // Acide : une goutte sans danger au début, puis le trou grandit
+  const p0 = U.pieges[0];
+  T.placer(p0.x, p0.y); await attendre(200);
+  verifier(T.lire().chutes === 0 && T.etatAcide(0, T.temps()).rayon === 0, "au début, l'acide n'a pas encore percé le sol : on passe dessus");
+  T.placer(D.x, D.y); await attendre(3000);
+  const tot = T.etatAcide(0, T.temps()).rayon;
+  await attendre(8000);
+  const tard = T.etatAcide(0, T.temps()).rayon;
+  verifier(tot > 0 && tard > tot && T.etatAcide(0, 999).rayon === tard, "l'acide ronge le sol : le trou grandit, puis reste ouvert");
   const phaseF = async p => { for (let i = 0; i < 600 && T.etatFlamme(f0, T.temps()).phase !== p; i++) { T.placer(D.x, D.y); await attendre(17); } };
   await phaseF("allumee"); await phaseF("eteinte");
   avant = T.lire().chutes;
@@ -412,7 +444,7 @@ async function partie2() {
   await attendre(900);
   avant = T.lire().chutes;
   await poser(U.pieges[0]);
-  verifier(T.lire().chutes === avant + 1, "flaque d'acide : la bille tombe dedans");
+  verifier(T.lire().chutes === avant + 1, "trou d'acide : la bille tombe dedans");
   // Labyrinthe annexe → invincible dès la sortie
   const iI = U.salles.findIndex(s => s.typeBonus === "invincible");
   await poser(U.roses[iI]);
@@ -428,10 +460,16 @@ async function partie2() {
   T.placer(cf.x, cf.y); await attendre(300);
   verifier(T.lire().chutes === avant && T.lire().invincible, "invincible : on traverse les flammes");
   T.placer(centre.x, centre.y); Jeu.pourTests.forcerPente = pousse; await attendre(700); Jeu.pourTests.forcerPente = null;
-  verifier(T.lire().chutes === avant && T.lire().invincible, "invincible : on touche un mur électrique sans danger");
+  verifier(T.lire().chutes === avant && T.lire().invincible && (m0.vertical ? T.lire().x > m0.x + m0.l : T.lire().y > m0.y + m0.h), "invincible : on traverse un mur électrique");
   await attendre(900);
-  for (let i = 0; i < 140 && T.lire().invincible; i++) { T.placer(D.x, D.y); await attendre(100); }
+  // L'invincibilité s'arrête pendant que la bille est dans le mur : elle a le temps d'en sortir
   avant = T.lire().chutes;
+  for (let i = 0; i < 900 && T.lire().invincible; i++) { T.placer(m0.x + m0.l / 2, m0.y + m0.h / 2); await attendre(17); }
+  await attendre(100);
+  verifier(!T.lire().invincible && T.lire().chutes === avant, "invincibilité terminée au milieu d'un mur électrique : pas de choc");
+  Jeu.pourTests.forcerPente = pousse; await attendre(700); Jeu.pourTests.forcerPente = null;
+  verifier(T.lire().chutes === avant && (m0.vertical ? T.lire().x > m0.x + m0.l : T.lire().y > m0.y + m0.h), "et la bille ressort du mur");
+  T.placer(D.x, D.y); await attendre(50);
   await poser(U.pieges[0]);
   verifier(!T.lire().invincible && T.lire().chutes === avant + 1, "au bout de 12 s, l'acide redevient dangereux");
   avant = T.lire().chutes;
@@ -442,6 +480,58 @@ async function partie2() {
   await poser(U.arrivee);
   verifier(T.lire().etat === "gagne", "la sortie termine le niveau");
   verifier(localStorage.getItem("marblemaze.record.p2-1") !== null, "le record est rangé sous son propre nom");
+
+  // Boss de la deuxième partie : la lave et le bras mécanique
+  verifier(T.debloque(7), "l'usine terminée ouvre le boss");
+  T.jouer(7);
+  const G = T.principal(), H = G.depart, C = () => T.combat();
+  T.placer(H.x + 0.8, H.y); await attendre(3000);
+  verifier(T.lire().etat === "enCours" && !C().coule, "dans la zone noire, la lave ne coule pas");
+  T.placer(1.5, 1.5); await attendre(100);
+  verifier(C().coule && C().lave[0], "dès que la bille sort de la zone noire, la lave coule");
+  // La bille suit le plus court chemin, à 1 case par seconde
+  let route = null, mursVus = 0, traverse = false;
+  for (let i = 0; i < 6000 && T.lire().etat === "enCours" && T.lire().billes && mursVus < 3; i++) {
+    const b = T.lire();
+    if (!route || route.murs !== C().poses.length) route = { murs: C().poses.length, c: Fonderie.lieu(G, Fonderie.chemin(C(), b)[1]) };
+    const dx = route.c[0] + 0.5 - b.x, dy = route.c[1] + 0.5 - b.y, d = Math.hypot(dx, dy);
+    if (d < 0.02) route = null; else T.placer(b.x + dx / d * Math.min(d, 1 / 60), b.y + dy / d * Math.min(d, 1 / 60));
+    await attendre(17);
+    if (C().poses.length > mursVus) {                     // elle fonce sur le mur qui vient d'être posé
+      mursVus++;
+      const m = C().poses[mursVus - 1], b1 = T.lire(), cx = m.x + m.l / 2, cy = m.y + m.h / 2;
+      const s = m.vertical ? Math.sign(b1.x - cx) : Math.sign(b1.y - cy);
+      if (mursVus === 1) {
+        T.placer(m.vertical ? cx + s * 0.35 : cx, m.vertical ? cy : cy + s * 0.35);
+        Jeu.pourTests.forcerPente = m.vertical ? { x: -s * 4, y: 0 } : { x: 0, y: -s * 4 }; await attendre(400); Jeu.pourTests.forcerPente = null;
+        const b2 = T.lire(); traverse = Math.sign(m.vertical ? b2.x - cx : b2.y - cy) !== s;
+        T.placer(b1.x, b1.y);
+      }
+    }
+  }
+  verifier(mursVus === 3 && T.lire().etat === "enCours", `le bras pose des murs devant la bille (${mursVus})`);
+  verifier(C().bras.phase !== "cache" && Math.hypot(C().bras.x - C().socle.x, C().bras.y - C().socle.y) > 0.5, "le bras reste sorti");
+  verifier(!traverse, "un mur posé par le bras est solide");
+  await poser(G.arrivee);
+  verifier(T.lire().etat === "gagne" && document.getElementById("record").textContent.length > 0, "atteindre la sortie bat le boss de la lave");
+  document.getElementById("rejouer").click();
+  verifier(!C().coule && C().poses.length === 0 && C().inondees === 0, "« Rejouer » vide la lave et enlève les murs");
+  T.placer(1.5, 1.5); await attendre(100);
+  for (let i = 0; i < 400 && T.lire().etat === "enCours"; i++) { if (T.lire().billes) T.placer(1.5, 1.5); await attendre(100); }
+  verifier(T.lire().etat === "perdu" && document.getElementById("record").textContent.includes("lave"), "bille immobile : la lave l'engloutit, game over");
+
+  // Bouton « Reverrouiller » : deux touches, tout se referme, mais records et hall of fame restent
+  T.montrerMenu();
+  const verrou = document.getElementById("reverrouiller"), recordUsine = localStorage.getItem("marblemaze.record.p2-1");
+  verifier(!verrou.hidden && T.debloque(7), "le bouton « Reverrouiller » est à l'accueil");
+  verrou.click();
+  verifier(T.debloque(7) && verrou.textContent.includes("Sûr"), "une première touche demande seulement confirmation");
+  verrou.click();
+  verifier([2, 3, 4, 5, 7].every(n => !T.debloque(n)) && [0, 1, 6].every(n => T.debloque(n)), "une deuxième touche reverrouille tout, sauf le début de chaque partie");
+  verifier(document.getElementById("cartes").textContent.includes("0/5") && document.getElementById("cartes").textContent.includes("0/2"), "l'avancement revient à zéro");
+  verifier(localStorage.getItem("marblemaze.record.p2-1") === recordUsine && recordUsine !== null, "les records restent");
+  T.jouer(6); T.placer(T.principal().depart.x + 0.2, T.principal().depart.y); await attendre(100); await poser(T.principal().arrivee);
+  verifier(T.lire().etat === "gagne" && T.debloque(7), "terminer un niveau rouvre le suivant");
 }
 
 (async () => {

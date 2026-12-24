@@ -7,6 +7,7 @@ CHAPITRES[19] = {
         <div><dt>index.html</dt><dd>la page : le canvas, les boutons, le menu, et les couleurs en CSS.</dd></div>
         <div><dt>niveaux.js</dt><dd>les plans des labyrinthes, et <code>lireNiveau</code> qui les transforme.</dd></div>
         <div><dt>physique.js</dt><dd>la bille : mouvement, collisions, chute. Aucun dessin.</dd></div>
+        <div><dt>fonderie.js</dt><dd>les règles du boss de la deuxième partie : la lave et le bras mécanique. Aucun dessin non plus.</dd></div>
         <div><dt>inclinaison.js</dt><dd>d'où vient la pente : capteur, doigt ou clavier.</dd></div>
         <div><dt>jeu.js</dt><dd>le chef d'orchestre : règles, bonus, ennemis, points, dessin.</dd></div>
         <div><dt>passerelle/</dt><dd>un programme Python qui lit le capteur de la tablette.</dd></div>

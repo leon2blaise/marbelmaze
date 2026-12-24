@@ -12,7 +12,7 @@ const Jeu = (() => {
                 reserve: "Bouchons en réserve : touche le bouton quand tu veux boucher les trous 10 s" },
     teleporteur: { nom: "Téléporteur", icone: "🌀", detail: "le prochain trou rouge te fait ressortir par un autre",
                    reserve: "Téléporteur en réserve : touche le bouton pour l'activer avant un passage risqué" },
-    invincible: { nom: "Invincibilité", icone: "🛡️", detail: "ni l'acide, ni le feu, ni l'électricité ne t'arrêtent pendant 12 s" },
+    invincible: { nom: "Invincibilité", icone: "🛡️", detail: "ni l'acide ni le feu ne t'arrêtent, et tu traverses les murs électriques, pendant 12 s" },
     multibille: { nom: "Multi-bille", detail: "deux billes de plus ! Chaque bille arrivée rapporte des points" },
   };
 
@@ -42,6 +42,11 @@ const Jeu = (() => {
       sol: ["#59646f", "#414a54"], cadre: "#15181c", plaques: true, acide: true, bordDanger: true,
       bloc: ["#8c99a6", "#c3ced8", "#a5b2be", "#5b6671", "#717e8a"], ombreMur: "rgba(0,0,0,0.4)",
       ombreBille: "0,0,0", arrivee: ["#ffd23f", "#3a2a00"], depart: "rgba(255,255,255,0.5)",
+    },
+    fonderie: {
+      sol: ["#4a4442", "#322c2b"], cadre: "#120d0b", plaques: true, bordDanger: true,
+      bloc: ["#6f7780", "#a3acb5", "#868f98", "#444a51", "#575e66"], ombreMur: "rgba(0,0,0,0.5)",
+      ombreBille: "0,0,0", arrivee: ["#ffd23f", "#3a2a00"], depart: "rgba(255,255,255,0.4)",
     },
     ocean: {
       sol: ["#3cc4f0", "#1667b3"], cadre: "#04203a", eau: true, murs: "glace", trousEau: true, aspire: true,
@@ -83,6 +88,8 @@ const Jeu = (() => {
   // Usine (secondes) : un mur de flammes est éteint, crache des étincelles (alerte), puis brûle.
   const FLAMME = { eteinte: 2.6, alerte: 0.9, allumee: 1.7 };
   const DUREE_INVINCIBLE = 12;
+  // Acide (secondes) : chaque goutte commence à ronger le sol à son tour, et perce peu à peu un trou qui reste ouvert.
+  const ACIDE = { premiere: 2, ecart: 3, duree: 7 };
 
   // Trous mobiles : ils dorment (fermés) au début, se réveillent un par un, chacun à son rythme,
   // puis le volcan s'accélère. Tout est compté en secondes de partie (le chrono).
@@ -277,7 +284,7 @@ const Jeu = (() => {
     enregistrer: document.getElementById("enregistrer"),
     inscrit: document.getElementById("inscrit"),
     reserve: document.getElementById("reserve"),
-    clavier: document.getElementById("clavier"),
+    clavier: document.getElementById("clavier"), cendres: document.getElementById("cendres"), reverrouiller: document.getElementById("reverrouiller"),
     hof: document.getElementById("hof"),
     tablesHof: document.getElementById("tablesHof"),
     boutonHof: document.getElementById("boutonHof"),
@@ -291,6 +298,7 @@ const Jeu = (() => {
   let billes = [], billesEnAttente = [];   // en attente : billes du niveau pendant une salle bonus
   let etat;           // menu | pret → enCours → gagne
   let debut, finTemps, chutes, arrivees, perdues;
+  let combat = null;                   // boss de la deuxième partie : la lave et le bras (voir fonderie.js)
   let araignee = null, petites = [], nids = [], reveilBoss = null;   // niveau du boss
   let ouvertureDepuis = null;         // début de l'animation d'ouverture de la sortie
   let clesPrises = new Set();         // billes de couleur rapportées des labyrinthes
@@ -311,7 +319,12 @@ const Jeu = (() => {
   function lireMeilleur(n) { return lire(`marblemaze.score.${memoire(n)}`, null); }
   function lireHof(n) { return lire(`marblemaze.hof.${memoire(n)}`, []); }
   // Le tutoriel (0) et le premier niveau de chaque partie sont toujours jouables ; les autres, quand le précédent a été terminé au moins une fois.
-  function debloque(n) { return n === 0 || PARTIES.some(p => p.niveaux[0] === n) || lireRecord(n - 1) !== null; }
+  function debloque(n) { return n === 0 || PARTIES.some(p => p.niveaux[0] === n) || termine(n - 1); }
+  // Terminé : il y a un record, et le niveau n'a pas été reverrouillé depuis (les records et le hall of fame, eux, restent).
+  const VERROUS = "marblemaze.verrous";
+  function termine(n) { return lireRecord(n) !== null && !lire(VERROUS, []).includes(memoire(n)); }
+  function toutReverrouiller() { ecrire(VERROUS, NIVEAUX.map((_, n) => memoire(n))); }
+  function noterTermine(n) { ecrire(VERROUS, lire(VERROUS, []).filter(m => m !== memoire(n))); }
   // Les niveaux sont numérotés dans leur partie : « Niveau 3 », puis « Partie 2 · Niveau 1 ».
   function nomNumero(n) {
     if (NIVEAUX[n].tutoriel) return "Tutoriel";
@@ -339,29 +352,79 @@ const Jeu = (() => {
     ui.titreMenu.textContent = partie ? partie.nom : "Marble Maze";
     ui.sousTitre.textContent = partie ? "Choisis ton niveau" : "Choisis une partie";
     ui.retourParties.hidden = !partie;
+    ui.reverrouiller.hidden = !!partie; demanderVerrou(false);
     const cartes = numeros => numeros.map(n => carteNiveau(lireNiveau(NIVEAUX[n]), n));
-    ui.cartes.replaceChildren(...(partie ? cartes(partie.niveaux) : [...cartes([0]), ...PARTIES.map(cartePartie)]));
+    ui.cartes.replaceChildren(...(partie ? cartes(partie.niveaux) : [carteTutoriel(), ...PARTIES.map(cartePartie)]));
     ui.menu.scrollTop = 0;
     ui.menu.hidden = false;
   }
 
-  // Un dossier : aperçu de ses niveaux et avancement.
-  function cartePartie(partie) {
-    const carte = document.createElement("button");
-    carte.className = "carte-partie";
-    const apercu = document.createElement("div");
-    apercu.className = "apercu";
-    const dpr = window.devicePixelRatio || 1;
-    apercu.append(...partie.niveaux.map(n => {
-      const image = peindrePlateau(lireNiveau(NIVEAUX[n]), 150, 94, dpr, { fondEcran: null }).image;
-      image.style.width = "150px"; image.style.height = "94px";
-      return image;
-    }));
-    const niveaux = partie.niveaux, finis = niveaux.filter(n => lireRecord(n) !== null).length;
-    carte.append(apercu, texte("div", "nom", `📁 ${partie.nom}`), texte("div", "details", `${niveaux.length} niveau${niveaux.length > 1 ? "x" : ""}${niveaux.some(n => NIVEAUX[n].theme === "boss") ? ", dont un boss" : ""}`),
-      texte("div", "record-carte", `${finis}/${niveaux.length} terminé${niveaux.length > 1 ? "s" : ""}`));
-    carte.addEventListener("click", () => montrerMenu(partie));
+  // Accueil : le tutoriel et chaque partie ont une carte simple, avec une grosse bille de couleur.
+  const BILLES_ACCUEIL = [
+    { teinte: "#4be36a", corps: ["#f0fff2", "#2fc552", "#07471a"] },     // tutoriel
+    { teinte: "#4d9bff", corps: ["#eef6ff", "#2a78f0", "#081f5c"] },     // première partie, puis les suivantes
+    { teinte: "#ff7a2a", corps: ["#fff1e0", "#ff6a14", "#6b1500"] },
+    { teinte: "#b56bff", corps: ["#f6ecff", "#9a45f5", "#34086b"] },
+    { teinte: "#ffd23f", corps: ["#fffbe0", "#ffce2e", "#7a5200"] },
+  ];
+  function carteAccueil(classe, rang, nom, details, avancement, action) {
+    const { teinte, corps } = BILLES_ACCUEIL[rang ? 1 + (rang - 1) % (BILLES_ACCUEIL.length - 1) : 0];
+    const carte = document.createElement("button"), bille = document.createElement("canvas"), dpr = window.devicePixelRatio || 1, T = 150;
+    carte.className = `${classe} carte-accueil`; carte.style.setProperty("--teinte", teinte);
+    bille.width = bille.height = T * dpr; bille.style.width = bille.style.height = T + "px";
+    const k = bille.getContext("2d"); k.scale(dpr, dpr);
+    k.fillStyle = "rgba(0,0,0,0.45)"; k.beginPath(); k.ellipse(T / 2, T * 0.91, T * 0.3, T * 0.055, 0, 0, 2 * Math.PI); k.fill();   // ombre au sol
+    billeCouleur(k, T / 2, T * 0.48, T * 0.42, corps);
+    k.fillStyle = "rgba(255,255,255,0.75)"; k.beginPath(); k.ellipse(T * 0.36, T * 0.27, T * 0.1, T * 0.055, -0.6, 0, 2 * Math.PI); k.fill();   // reflet
+    carte.append(bille, texte("div", "nom", nom), texte("div", "details", details), texte("div", "record-carte", avancement));
+    carte.addEventListener("click", action);
     return carte;
+  }
+  function carteTutoriel() {
+    const fini = termine(0);
+    return carteAccueil("carte-niveau", 0, "Tutoriel", NIVEAUX[0].nom, fini ? "Terminé ✓" : "Apprends à jouer !", () => jouer(0));
+  }
+  function cartePartie(partie, i) {
+    const niveaux = partie.niveaux, finis = niveaux.filter(termine).length;
+    return carteAccueil("carte-partie", i + 1, partie.nom,
+      `${niveaux.length} niveau${niveaux.length > 1 ? "x" : ""}${niveaux.some(n => NIVEAUX[n].theme === "boss" || NIVEAUX[n].coulee) ? ", dont un boss" : ""}`,
+      `${finis}/${niveaux.length} terminé${niveaux.length > 1 ? "s" : ""}`, () => montrerMenu(partie));
+  }
+
+  // Bouton « Reverrouiller » : il demande une confirmation, et l'oublie au bout de 4 secondes.
+  function demanderVerrou(actif) {
+    clearTimeout(demanderVerrou.minuteur);
+    ui.reverrouiller.classList.toggle("confirmer", actif);
+    ui.reverrouiller.textContent = actif ? "Sûr ? Touche encore pour tout reverrouiller" : "🔒 Reverrouiller les niveaux";
+    if (actif) demanderVerrou.minuteur = setTimeout(() => demanderVerrou(false), 4000);
+  }
+  function toucherVerrou() {
+    if (!ui.reverrouiller.classList.contains("confirmer")) { demanderVerrou(true); return; }
+    toutReverrouiller();
+    montrerMenu();
+  }
+
+  // Fond du menu : des cendres rouges qui montent en tournoyant et refroidissent. Aucune mémoire : tout dépend de l'heure t.
+  const NB_CENDRES = 90;
+  function dessinerCendres(t) {
+    const c = ui.cendres, L = innerWidth, H = innerHeight;
+    if (c.width !== L || c.height !== H) { c.width = L; c.height = H; }
+    const k = c.getContext("2d");
+    k.clearRect(0, 0, L, H);
+    for (let i = 0; i < NB_CENDRES; i++) {
+      const pres = melange(i + 1) ** 2, duree = 15000 - 8500 * pres;       // pres : les plus proches sont plus grosses et plus rapides
+      const u = t / duree + melange(i + 200), s = u % 1, tirage = Math.floor(u) * 7.7 + i;
+      const x = melange(tirage) * (L + 80) - 40 + Math.sin(t / (1300 + 900 * melange(i + 50)) + i) * (14 + 30 * pres) + s * 60 * (melange(i + 90) - 0.3);
+      const y = H + 20 - s * (H + 40), r = 1.3 + 3.4 * pres;
+      const braise = Math.max(0, 1 - s * 0.85) * (0.8 + 0.2 * Math.sin(t / 110 + i * 3)), visible = Math.min(1, s * 12, (1 - s) * 4);
+      k.globalAlpha = 0.55 * visible * braise; k.drawImage(lueur("255,50,15"), x - r * 5, y - r * 5, r * 10, r * 10);
+      const a = t / (500 + 700 * melange(i + 30)) + i, plat = 0.35 + 0.65 * Math.abs(Math.sin(t / 600 + i));   // le flocon tourne sur lui-même
+      k.globalAlpha = visible; k.setTransform(Math.cos(a), Math.sin(a), -Math.sin(a) * plat, Math.cos(a) * plat, x, y);
+      k.fillStyle = `rgb(${120 + 135 * braise | 0},${20 + 85 * braise * braise | 0},${14 + 20 * braise | 0})`;
+      k.beginPath(); k.moveTo(-r, -r * 0.3); k.lineTo(-r * 0.2, -r); k.lineTo(r, -r * 0.5); k.lineTo(r * 0.7, r * 0.7); k.lineTo(-r * 0.5, r * 0.9); k.fill();
+      k.setTransform(1, 0, 0, 1, 0, 0);
+    }
+    k.globalAlpha = 1;
   }
 
   function carteNiveau(z, n) {
@@ -372,7 +435,7 @@ const Jeu = (() => {
     vignette.style.width = L + "px"; vignette.style.height = H + "px";
     const record = lireRecord(n), meilleur = lireMeilleur(n);
     const details = [];
-    if (z.pieges.length) details.push(`${z.pieges.length} ${z.theme === "volcan" ? "cratères" : z.theme === "ocean" ? "trous d'eau" : z.theme === "usine" ? "flaques d'acide" : "pièges"}`);
+    if (z.pieges.length) details.push(`${z.pieges.length} ${z.theme === "volcan" ? "cratères" : z.theme === "ocean" ? "trous d'eau" : z.theme === "usine" ? "trous d'acide" : "pièges"}`);
     if (z.mobiles.length) details.push(`${z.mobiles.length} trous mouvants`);
     if (z.poissons.length) details.push(`${z.poissons.length} poissons`);
     if (z.plateforme.length) details.push("Boss : fuis jusqu'à la sortie !");
@@ -437,7 +500,7 @@ const Jeu = (() => {
     ui.inscription.hidden = !entre;
     ui.inscription.parentElement.classList.toggle("avec-clavier", entre);
     ui.inscrit.textContent = "";
-    if (entre) { ui.nom.value = nettoyerNom(lire("marblemaze.nom", "")); activerClavier(true); }
+    if (entre) { ui.nom.value = ""; activerClavier(true); }
   }
 
   // Le nom : 5 lettres au plus, en majuscules.
@@ -472,7 +535,6 @@ const Jeu = (() => {
     if (!nom) { aInscrire = null; return; }
     const { n, entree } = aInscrire;
     aInscrire = null;
-    ecrire("marblemaze.nom", nom);
     const liste = lireHof(n).concat({ ...entree, nom });
     liste.sort((a, b) => b.score - a.score || a.temps - b.temps);
     ecrire(`marblemaze.hof.${memoire(n)}`, liste.slice(0, TAILLE_HOF));
@@ -510,7 +572,7 @@ const Jeu = (() => {
     return b;
   }
   function placerBille(b, position, apparait = true) {
-    b.x = position.x; b.y = position.y; b.vx = 0; b.vy = 0;
+    b.x = position.x; b.y = position.y; b.vx = 0; b.vy = 0; b.traverse = false;
     b.mode = apparait ? "apparition" : "roule"; b.anim = 0; b.ignorer = null;
   }
   function retirer(b) { billes = billes.filter(x => x !== b); }
@@ -549,6 +611,7 @@ const Jeu = (() => {
     const n = principal.numero, t = finTemps;
     const ancien = lireRecord(n);
     if (ancien === null || t < ancien) ecrireRecord(n, t);
+    noterTermine(n);
     if (principal.tutoriel) { finTutoriel(t); return; }
     const points = calculerPoints({ temps: t, chutes, billes: arrivees }, principal.objectif);
     const meilleur = lireMeilleur(n);
@@ -611,7 +674,7 @@ const Jeu = (() => {
     reserve[type]--;
     if (type === "bouchons") bouchonsJusqua = Math.max(maintenant, bouchonsJusqua) + DUREE_BOUCHONS * 1000;
     if (type === "teleporteur") teleports++;
-    annoncer(`${BONUS[type].nom} activé : ${THEMES[principal.theme]?.acide ? BONUS[type].detail.replace("le prochain trou rouge te fait ressortir par un autre", "la prochaine flaque d'acide te fait ressortir par une autre") : BONUS[type].detail}`);
+    annoncer(`${BONUS[type].nom} activé : ${THEMES[principal.theme]?.acide ? BONUS[type].detail.replace("le prochain trou rouge te fait ressortir par un autre", "le prochain trou d'acide te fait ressortir par un autre") : BONUS[type].detail}`);
     afficherReserve();
   }
 
@@ -658,6 +721,7 @@ const Jeu = (() => {
     if (bouchonsActifs()) morceaux.push(`Bouchons ${Math.min(DUREE_BOUCHONS, Math.ceil((bouchonsJusqua - maintenant) / 1000))} s`);
     if (invincible()) morceaux.push(`🛡️ Invincible ${Math.ceil((invincibleJusqua - maintenant) / 1000)} s`);
     if (araignee) morceaux.push(araignee.phase === "cachee" ? "Sors de la zone noire…" : "Fuis l'araignée jusqu'à la sortie !");
+    if (combat) morceaux.push(combat.coule ? "Fuis la lave jusqu'à la sortie !" : "Sors de la zone noire…");
     if (teleports) morceaux.push(`Téléporteur actif${teleports > 1 ? " ×" + teleports : ""}`);
     if (zone === principal.secret) morceaux.push("Choisis ton trou : niveau 1, 2 ou 3");
     else if (zone.cle) morceaux.push(bonusPris ? `Bille ${CLES[zone.cle].nom} prise : file à la sortie !` : `Trouve la bille ${CLES[zone.cle].nom}`);
@@ -747,6 +811,17 @@ const Jeu = (() => {
     }
   }
 
+  // ---------- Boss de la deuxième partie : la lave et le bras mécanique ----------
+  function avancerCombat(dt) {
+    const b = billes[0];
+    if (!b || b.mode !== "roule") return;
+    const evenement = Fonderie.avancer(combat, b, dt);
+    if (evenement === "coule") annoncer("La lave déborde derrière toi… fuis !");
+    if (evenement === "vise" && !paliers.has("bras")) { paliers.add("bras"); annoncer("Le bras mécanique va poser un mur : prépare un autre chemin !"); }
+    if (combat.fondus.includes(1) && !paliers.has("fonte")) { paliers.add("fonte"); annoncer("La lave fait fondre les murs !"); }
+    if (evenement === "brulee") tomber(b, { x: b.x, y: b.y }, () => { retirer(b); perdre("La lave a englouti ta bille…"); });
+  }
+
   // ---------- Usine : flammes, murs électriques, acide ----------
   function etatFlamme(f, tp) {
     const F = FLAMME;
@@ -754,6 +829,17 @@ const Jeu = (() => {
     if (s < F.eteinte) return { phase: "eteinte", p: s / F.eteinte };
     if ((s -= F.eteinte) < F.alerte) return { phase: "alerte", p: s / F.alerte };
     return { phase: "allumee", p: (s - F.alerte) / F.allumee };
+  }
+  // Le n-ième trou d'acide de la zone : avancée (de 0 à 1) et rayon du trou, en cases.
+  function etatAcide(n, tp) {
+    const avancee = Math.max(0, Math.min(1, (tp - ACIDE.premiere - n * ACIDE.ecart) / ACIDE.duree));
+    return { avancee, rayon: RAYON_PIEGE * Math.sqrt(avancee) };
+  }
+  // Mur électrique : la bille invincible passe au travers. Si l'invincibilité s'arrête pendant qu'elle est dedans, elle a le temps d'en sortir.
+  function traverseElectrique(b) {
+    if (invincible()) b.traverse = zone.electriques.some(m => auContact(b, m, 0));
+    else if (b.traverse) b.traverse = zone === principal && zone.electriques.some(m => auContact(b, m, 0.03));
+    return invincible() || b.traverse;
   }
   // Invincible à l'acide, au feu et à l'électricité, dès la sortie du labyrinthe annexe.
   function invincible() { return zone === principal && maintenant < invincibleJusqua; }
@@ -765,13 +851,15 @@ const Jeu = (() => {
   function preparerAraignees(z) {
     petites = []; reveilBoss = null;
     // Les petites araignées n'entrent ni sur la plateforme, ni dans un passage obligé (elles le bloqueraient).
+    combat = z.coulee ? Fonderie.creer(z) : null;
+    if (combat) motifs();                              // préparées avant de jouer, pour ne pas saccader
     if (z.plateforme.length) {
       const depart = [Math.floor(z.depart.x), Math.floor(z.depart.y)], sortie = [Math.floor(z.arrivee.x), Math.floor(z.arrivee.y)];
       z.interdites = new Set(z.plateforme.map(String));
       for (let c = 0; c < z.colonnes; c++) for (let l = 0; l < z.lignes; l++) if (!cheminVers(z, depart, sortie, `${c},${l}`)) z.interdites.add(`${c},${l}`);
     }
     nids = z.nids.map((n, i) => ({ ...n, delai: PETITE.premiere + i * PETITE.ecart, ouvert: false }));
-    araignee = z.plateforme.length ? { phase: "cachee", x: z.depart.x, y: z.depart.y, angle: 0, depuis: 0, bond: null, reposJusqua: 0, grimpe: null, grimpeApres: 0 } : null;
+    araignee = z.plateforme.length && !z.coulee ? { phase: "cachee", x: z.depart.x, y: z.depart.y, angle: 0, depuis: 0, bond: null, reposJusqua: 0, grimpe: null, grimpeApres: 0 } : null;
   }
 
   // Bille tombée ou mordue : elle repart de la plateforme, et la grande araignée y rentre en attendant.
@@ -1020,7 +1108,7 @@ const Jeu = (() => {
     }
 
     // Usine : mur électrique touché, ou flammes allumées → retour au départ.
-    const choc = invincible() ? null : zone.electriques.some(m => auContact(b, m, 0.012)) ? "Électrocutée ! Ne touche pas les murs électriques"
+    const choc = invincible() ? null : !b.traverse && zone.electriques.some(m => auContact(b, m, 0.012)) ? "Électrocutée ! Ne touche pas les murs électriques"
       : zone.flammes.some(f => etatFlamme(f, tempsPartie()).phase === "allumee" && auContact(b, f, -0.06)) ? "Brûlée ! Attends que les flammes s'éteignent" : null;
     if (choc) {
       chutes++;
@@ -1032,7 +1120,9 @@ const Jeu = (() => {
     if (bouchonsActifs() || (invincible() && THEMES[zone.theme]?.acide)) return;
     const loin = Math.max(RAYON_PIEGE + b.rayon, (THEMES[zone.theme] || THEMES.classique).aspire ? ASPIRATION.portee + 0.3 : 0);
     if (b.ignorer && !dedans(b.ignorer, loin)) b.ignorer = null;   // sortie du téléporteur
-    const ouverts = zone.pieges.concat(zone === principal ? nids.filter(n => n.ouvert) : [], zone.mobiles.filter(m => etatMobile(m, tempsPartie()).mortel));
+    const acide = (THEMES[zone.theme] || THEMES.classique).acide;
+    const fixes = zone.pieges.filter((p, n) => !acide || dedans(p, etatAcide(n, tempsPartie()).rayon));   // l'acide perce son trou peu à peu
+    const ouverts = fixes.concat(zone === principal ? nids.filter(n => n.ouvert) : [], zone.mobiles.filter(m => etatMobile(m, tempsPartie()).mortel));
     const piege = ouverts.find(p => p !== b.ignorer && dedans(p, RAYON_PIEGE));
     if (!piege) return;
     chutes++;
@@ -1062,18 +1152,19 @@ const Jeu = (() => {
 
   // Une image du jeu, à l'instant t (millisecondes).
   function etape(t) {
-    if (etat === "menu") { precedent = t; return; }
+    if (etat === "menu") { precedent = t; dessinerCendres(t); return; }
     const dt = precedent === null ? 0 : Math.min((t - precedent) / 1000, 1 / 20);
     precedent = t; maintenant = t;
     const g = pourTests.forcerPente || inclinaison.lire();
 
     if (etat === "pret" || etat === "enCours") {
       // Roulement en 3 sous-pas, avec les chocs entre billes.
+      const mursSolides = combat && zone === principal ? zone.murs.concat(combat.poses) : zone.murs;
       const roulent = billes.filter(b => b.mode === "roule");
       for (let i = 0; i < 3; i++) {
         for (const b of roulent) {
           const a = aspiration(b);
-          Physique.avancer(b, { x: g.x + a.x, y: g.y + a.y }, dt / 3, zone.murs);
+          Physique.avancer(b, { x: g.x + a.x, y: g.y + a.y }, dt / 3, traverseElectrique(b) ? zone.mursPerces : mursSolides);
         }
         for (let a = 0; a < roulent.length; a++)
           for (let c = a + 1; c < roulent.length; c++) Physique.entreBilles(roulent[a], roulent[c]);
@@ -1085,6 +1176,7 @@ const Jeu = (() => {
       if (etat === "enCours" && principal.secret) for (const b of roulent) if (b.mode === "roule") verifierSecret(b);
       if (etat === "enCours" && zone === principal && poissons.length) { avancerPoissons(dt); verifierPoissons(); }
       if (etat === "enCours" && zone === principal && araignee) { avancerAraignees(dt); verifierAraignees(); }
+      if (etat === "enCours" && zone === principal && combat) avancerCombat(dt);
       // Chutes et apparitions, bille par bille.
       for (const b of [...billes]) {
         if (b.mode === "chute") {
@@ -1230,7 +1322,7 @@ const Jeu = (() => {
     // Trous piégés : plus petits, cerclés de rouge ; cratères de lave dans le volcan
     for (const p of z.pieges) {
       if (T.crateres) cratere(k, ox + p.x * echelle, oy + p.y * echelle, RAYON_PIEGE * echelle);
-      else if (T.acide) flaqueAcide(k, px(p), py(p), RAYON_PIEGE * echelle, p.x * 3 + p.y);
+      else if (T.acide) { if (fondEcran === null) trouAcide(k, px(p), py(p), echelle, RAYON_PIEGE * echelle, 1, p.x * 3 + p.y, 0); }   // en jeu, l'acide est animé
       else if (T.trousEau) trouEau(k, px(p), py(p), RAYON_PIEGE * echelle);
       else trou(k, p, RAYON_PIEGE, "#e5482f", "#3a0d0d");
     }
@@ -1284,87 +1376,397 @@ const Jeu = (() => {
     return { image: c, echelle, ox, oy };
   }
 
-  // Flaque d'acide : bord irrégulier, liquide vert brillant ; les bulles sont animées à part.
-  function flaqueAcide(k, x, y, r, graine) {
-    const contour = f => {
+  // Nombre « au hasard » entre 0 et 1, mais toujours le même pour la même graine.
+  function melange(graine) { const h = Math.sin(graine * 12.9898) * 43758.5453; return h - Math.floor(h); }
+
+  // Acide : une goutte tombe, ronge la tôle, et finit par percer un trou. r = rayon du trou (pixels), avancee = de 0 à 1.
+  function trouAcide(k, x, y, e, r, avancee, graine, t) {
+    const contour = (rayon, relief) => {
       k.beginPath();
-      for (let i = 0; i <= 48; i++) {
-        const a = i / 48 * 2 * Math.PI, d = r * f * (1 + 0.09 * Math.sin(3 * a + graine) + 0.07 * Math.sin(5 * a + graine * 2.3));
+      for (let i = 0; i < 40; i++) {
+        const a = i / 40 * 2 * Math.PI;
+        const d = rayon * (1 + relief * (0.09 * Math.sin(3 * a + graine) + 0.07 * Math.sin(5 * a + graine * 2.3) + 0.03 * Math.sin(4 * a - t / 500)));
         k.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d);
       }
       k.closePath();
     };
-    contour(1.22); k.fillStyle = "rgba(15,25,5,0.6)"; k.fill();            // métal rongé
-    k.save(); k.shadowColor = "#9dff2e"; k.shadowBlur = r * 0.7;
-    const vert = k.createRadialGradient(x - r * 0.2, y - r * 0.25, r * 0.1, x, y, r * 1.1);
-    vert.addColorStop(0, "#e4ff6a"); vert.addColorStop(0.5, "#8fe81c"); vert.addColorStop(1, "#3f8f06");
-    contour(1.04); k.fillStyle = vert; k.fill(); k.restore();
-    k.strokeStyle = "#c9ff4d"; k.lineWidth = Math.max(1, r * 0.08); k.stroke();
-    k.fillStyle = "rgba(255,255,255,0.55)"; k.beginPath(); k.ellipse(x - r * 0.35, y - r * 0.42, r * 0.24, r * 0.1, -0.6, 0, 2 * Math.PI); k.fill();
+    const R = Math.max(r, e * 0.07);
+    const halo = k.createRadialGradient(x, y, R * 0.8, x, y, R * 1.9);
+    halo.addColorStop(0, "rgba(150,255,40,0.4)"); halo.addColorStop(1, "rgba(150,255,40,0)");
+    k.fillStyle = halo; k.beginPath(); k.arc(x, y, R * 1.9, 0, 2 * Math.PI); k.fill();
+    contour(R * 1.32, 1.6); k.fillStyle = "rgba(38,30,12,0.75)"; k.fill();                      // tôle brûlée
+    const vert = k.createRadialGradient(x - R * 0.2, y - R * 0.25, R * 0.1, x, y, R * 1.2);
+    vert.addColorStop(0, "#e4ff6a"); vert.addColorStop(0.6, "#9cf023"); vert.addColorStop(1, "#3f8f06");
+    contour(R * 1.14, 1); k.fillStyle = vert; k.fill();                                          // acide
+    k.strokeStyle = "#d8ff70"; k.lineWidth = Math.max(1, e * 0.014); k.stroke();
+    if (avancee <= 0) return;
+    const fond = k.createRadialGradient(x + r * 0.12, y + r * 0.18, r * 0.1, x, y, r * 0.95);    // le trou, noir au fond
+    fond.addColorStop(0, "#000"); fond.addColorStop(0.72, "#050a02"); fond.addColorStop(1, "#24400a");
+    contour(r * 0.92, 1.3); k.fillStyle = fond; k.fill();
+    k.save(); k.clip(); k.lineCap = "round";                                                      // l'acide coule dans le trou
+    for (let i = 0; i < 6; i++) {
+      const a = i * 1.05 + graine, long = 0.2 + 0.2 * melange(graine + i) + 0.07 * Math.sin(t / 400 + i * 2);
+      k.strokeStyle = i % 2 ? "#7ed321" : "#b4f53c"; k.lineWidth = r * (0.12 + 0.07 * melange(graine * 3 + i));
+      k.beginPath(); k.moveTo(x + Math.cos(a) * r * 1.05, y + Math.sin(a) * r * 1.05);
+      k.lineTo(x + Math.cos(a) * r * (0.95 - long), y + Math.sin(a) * r * (0.95 - long)); k.stroke();
+    }
+    k.restore();
   }
-  function dessinerBulles(t) {
+  function dessinerAcide(t) {
     zone.pieges.forEach((p, n) => {
-      for (let i = 0; i < 4; i++) {
-        const s = (t / 1300 + i * 0.27 + n * 0.41) % 1, a = i * 2.4 + n + Math.floor(t / 1300 + i * 0.27 + n * 0.41) * 1.7, d = RAYON_PIEGE * 0.6;
-        const x = ox + (p.x + Math.cos(a) * d) * echelle, y = oy + (p.y + Math.sin(a) * d) * echelle;
-        ctx.strokeStyle = `rgba(235,255,150,${1 - s})`; ctx.fillStyle = `rgba(200,255,70,${0.5 * (1 - s)})`; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.arc(x, y, echelle * (0.015 + 0.055 * s), 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+      const { avancee, rayon } = etatAcide(n, tempsPartie()), x = ox + p.x * echelle, y = oy + p.y * echelle, r = rayon * echelle;
+      trouAcide(ctx, x, y, echelle, r, avancee, p.x * 3 + p.y, t);
+      const bord = Math.max(r, echelle * 0.05), ronge = avancee > 0 && avancee < 1;
+      for (let i = 0; i < (ronge ? 7 : 3); i++) {                        // bulles sur le bord
+        const u = t / 900 + i * 0.27 + n * 0.41, s = u % 1, a = 2 * Math.PI * melange(Math.floor(u) + i * 7 + n);
+        ctx.strokeStyle = `rgba(240,255,170,${1 - s})`; ctx.fillStyle = `rgba(190,255,70,${0.6 * (1 - s)})`; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(x + Math.cos(a) * bord * 1.05, y + Math.sin(a) * bord * 1.05, echelle * (0.01 + 0.035 * s), 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+      }
+      if (ronge) for (let i = 0; i < 5; i++) {                           // vapeur tant que le sol se fait ronger
+        const s = (t / 1500 + i / 5) % 1, d = echelle * (0.07 + 0.1 * s);
+        ctx.globalAlpha = 0.4 * Math.sin(Math.PI * s);
+        ctx.drawImage(lueur("205,235,150"), x + (melange(i + n) - 0.5) * bord * 1.4 + Math.sin(t / 500 + i) * 3 - d, y - s * echelle * 0.4 - d, 2 * d, 2 * d);
+        ctx.globalAlpha = 1;
       }
     });
   }
 
-  // Mur électrique : bobines de cuivre sur le mur, et éclairs qui changent sans arrêt.
-  function dessinerElectrique(k, ox, oy, e, m, t) {
+  // Tache de lumière floue, peinte une seule fois par couleur puis recopiée (bien plus rapide qu'un flou à chaque image).
+  const lueurs = {};
+  function lueur(rvb) {
+    if (lueurs[rvb]) return lueurs[rvb];
+    const c = document.createElement("canvas"); c.width = c.height = 64;
+    const k = c.getContext("2d"), d = k.createRadialGradient(32, 32, 0, 32, 32, 32);
+    d.addColorStop(0, `rgba(${rvb},1)`); d.addColorStop(0.35, `rgba(${rvb},0.65)`); d.addColorStop(1, `rgba(${rvb},0)`);
+    k.fillStyle = d; k.fillRect(0, 0, 64, 64);
+    return lueurs[rvb] = c;
+  }
+
+  // Mur électrique : bobines de cuivre et éclairs qui restent dans l'épaisseur du mur.
+  // « ouvert » : la bille est invincible, le mur s'efface et la laisse passer.
+  function dessinerElectrique(k, ox, oy, e, m, t, ouvert = false) {
     const long = (m.vertical ? m.h : m.l) * e, large = (m.vertical ? m.l : m.h) * e;
-    k.save(); k.translate(ox + (m.x + m.l / 2) * e, oy + (m.y + m.h / 2) * e); if (m.vertical) k.rotate(Math.PI / 2);
-    k.fillStyle = "#10203f"; k.fillRect(-long / 2, -large / 2, long, large);
-    k.fillStyle = "#d9822b"; for (const s of [-1, 1]) k.fillRect(s * long / 2 - large * 0.2, -large * 0.65, large * 0.4, large * 1.3);
-    k.shadowColor = "#38c6ff"; k.shadowBlur = e * 0.16; k.lineJoin = "round";
+    k.save();
+    if (ouvert) { k.fillStyle = "#4d5862"; k.fillRect(ox + m.x * e, oy + m.y * e, (m.l + (m.vertical ? 0.045 : 0)) * e, (m.h + (m.vertical ? 0 : 0.05)) * e); }
+    k.translate(ox + (m.x + m.l / 2) * e, oy + (m.y + m.h / 2) * e); if (m.vertical) k.rotate(Math.PI / 2);
+    if (!ouvert) { k.fillStyle = "#10203f"; k.fillRect(-long / 2, -large / 2, long, large); }
+    k.fillStyle = "#d9822b"; for (const s of [-1, 1]) k.fillRect(s * long / 2 - large * 0.2, -large * 0.5, large * 0.4, large);
+    if (ouvert) k.globalAlpha = 0.3; else { k.shadowColor = "#38c6ff"; k.shadowBlur = e * 0.08; }
+    k.lineJoin = "round";
     const image = Math.floor(t / 70);
-    for (let n = 0; n < 3; n++) {
+    for (let n = ouvert ? 2 : 0; n < 3; n++) {
       k.strokeStyle = n ? "#58d4ff" : "#f2fdff"; k.lineWidth = Math.max(1.2, e * (n ? 0.022 : 0.034));
       k.beginPath(); k.moveTo(-long / 2, 0);
-      for (let i = 1; i < 9; i++) {
-        const h = Math.sin((image * 7 + n * 31 + i * 17 + m.x * 5) * 12.9898) * 43758.5453, u = h - Math.floor(h);
-        k.lineTo(-long / 2 + long * i / 9, (u - 0.5) * large * 1.35);
-      }
+      for (let i = 1; i < 9; i++) k.lineTo(-long / 2 + long * i / 9, (melange(image * 7 + n * 31 + i * 17 + m.x * 5) - 0.5) * large * 0.85);
       k.lineTo(long / 2, 0); k.stroke();
     }
     k.restore();
   }
 
-  // Mur de flammes : deux brûleurs toujours visibles ; étincelles pendant l'alerte, puis le feu barre le passage.
+  // Mur de flammes : deux brûleurs toujours visibles ; veilleuses et étincelles pendant l'alerte, puis le feu barre le passage.
+  // Le feu est fait de taches de lumière qui montent, rétrécissent et passent du jaune au rouge.
   function dessinerFlamme(k, ox, oy, e, f, { phase, p }, t) {
     const horizontal = f.horizontale, long = (horizontal ? f.l : f.h) * e, large = (horizontal ? f.h : f.l) * e;
-    k.save(); k.translate(ox + (f.x + f.l / 2) * e, oy + (f.y + f.h / 2) * e); if (!horizontal) k.rotate(Math.PI / 2);
-    k.fillStyle = "rgba(20,10,5,0.45)"; k.fillRect(-long / 2, -large * 0.3, long, large * 0.6);      // sol noirci
+    const cx = ox + (f.x + f.l / 2) * e, cy = oy + (f.y + f.h / 2) * e;
+    const surLigne = (u, ecart = 0) => horizontal ? [cx + u * long, cy + ecart] : [cx + ecart, cy + u * long];   // u : de -0,5 à 0,5
+    const tache = (rvb, x, y, rx, ry, alpha) => { k.globalAlpha = Math.max(0, Math.min(1, alpha)); k.drawImage(lueur(rvb), x - rx, y - ry, 2 * rx, 2 * ry); };
+    k.save();
+    k.fillStyle = "rgba(20,10,5,0.45)";                                 // sol noirci
+    if (horizontal) k.fillRect(cx - long / 2, cy - large * 0.3, long, large * 0.6); else k.fillRect(cx - large * 0.3, cy - long / 2, large * 0.6, long);
     if (phase === "allumee") {
-      const force = Math.min(1, p * 8, (1 - p) * 8);
-      k.shadowColor = "#ff6a00"; k.shadowBlur = e * 0.25;
-      for (const [couleur, taille] of [["#e8380d", 1], ["#ff8a14", 0.72], ["#ffe45c", 0.42]]) {
-        k.fillStyle = couleur;
-        for (let i = 0; i < 7; i++) {
-          const x = -long / 2 + long * (i + 0.5) / 7, h = e * 0.27 * taille * force * (0.8 + 0.3 * Math.sin(t / 55 + i * 2.1));
-          const penche = Math.sin(t / 90 + i * 1.3) * e * 0.03;
-          k.beginPath(); k.moveTo(x - long / 11, 0);
-          k.quadraticCurveTo(x - long / 12, -h * 0.6, x + penche, -h); k.quadraticCurveTo(x + long / 12, -h * 0.6, x + long / 11, 0);
-          k.quadraticCurveTo(x + long / 12, h * 0.5, x - penche, h * 0.8); k.quadraticCurveTo(x - long / 12, h * 0.5, x - long / 11, 0); k.fill();
+      const force = Math.min(1, p * 8, (1 - p) * 8), vacille = 0.9 + 0.1 * Math.sin(t / 70 + f.rang);
+      tache("255,90,10", cx, cy, e * (horizontal ? 0.75 : 0.5), e * (horizontal ? 0.5 : 0.75), 0.55 * force * vacille);   // reflet sur le sol
+      const feu = [];
+      for (let i = 0; i < 56; i++) {
+        const u = t / (430 + 260 * melange(i)) + melange(i + 50), s = u % 1, tirage = Math.floor(u) * 13 + i;
+        feu.push({ s, x: ((i * 0.618) % 1 - 0.5) * 0.92, ecart: (melange(tirage) - 0.5) * large * (horizontal ? 0.9 : 1.5), i });
+      }
+      for (const [debut, rvb, taille, alpha] of [[0.2, "215,35,5", 1.5, 0.5], [0, "255,105,10", 1.15, 0.5], [0, "255,200,60", 0.7, 0.55]]) {
+        k.globalCompositeOperation = taille < 1 ? "lighter" : "source-over";           // le cœur du feu s'illumine
+        for (const { s, x, ecart, i } of feu) {
+          if (s < debut || (taille < 1 && s > 0.6)) continue;
+          const [px, py] = surLigne(x, ecart * (1 - 0.5 * s)), r = e * 0.13 * taille * (1 - 0.7 * s) * force;
+          tache(rvb, px + Math.sin(t / 130 + i) * e * 0.035 * s, py - e * 0.34 * s * force + e * 0.04, r, r * (1.4 + 0.9 * s), alpha * (1 - s * 0.8));
         }
       }
-      k.shadowBlur = 0;
+      k.globalCompositeOperation = "source-over";
+      for (let i = 0; i < 7; i++) {                                     // étincelles qui s'envolent
+        const u = t / 800 + i / 7, s = u % 1, [px, py] = surLigne(melange(Math.floor(u) * 5 + i) - 0.5);
+        k.globalAlpha = (1 - s) * force; k.fillStyle = "#ffe08a";
+        k.beginPath(); k.arc(px + Math.sin(t / 200 + i * 2) * e * 0.06, py - s * e * 0.6, e * 0.013, 0, 2 * Math.PI); k.fill();
+      }
     } else if (phase === "alerte") {
-      for (let i = 0; i < 10; i++) {
-        const s = (t / 260 + i * 0.37) % 1, cote = i % 2 ? 1 : -1;
-        k.fillStyle = `rgba(255,${150 + (i * 37) % 100},40,${(1 - s) * (0.5 + 0.5 * p)})`;
-        k.beginPath(); k.arc(cote * (long / 2 - s * long * 0.45), Math.sin(i * 5) * large * 0.5 * s, e * 0.028, 0, 2 * Math.PI); k.fill();
+      for (const s of [-1, 1]) {                                        // veilleuses : elles grandissent jusqu'à l'embrasement
+        const [px, py] = surLigne(s * 0.42), h = e * (0.05 + 0.09 * p) * (0.85 + 0.15 * Math.sin(t / 45 + s));
+        tache("255,120,15", px, py - h * 0.6, h, h * 1.7, 0.9); tache("255,225,110", px, py - h * 0.3, h * 0.5, h, 1);
+      }
+      for (let i = 0; i < 12; i++) {
+        const s = (t / 260 + i * 0.37) % 1, cote = i % 2 ? 1 : -1, [px, py] = surLigne(cote * (0.5 - s * 0.5), Math.sin(i * 5) * large * 0.5 * s);
+        tache(i % 3 ? "255,170,50" : "255,235,150", px, py, e * 0.035, e * 0.035, (1 - s) * (0.5 + 0.5 * p));
       }
     }
+    k.globalAlpha = 1;
     for (const s of [-1, 1]) {                                          // brûleurs
-      k.fillStyle = "#2b2e33"; k.fillRect(s * long / 2 - large * 0.35, -large * 0.5, large * 0.7, large);
+      const [px, py] = surLigne(s * 0.5), a = (horizontal ? 0.35 : 0.5) * large, b = (horizontal ? 0.5 : 0.35) * large;
+      k.fillStyle = "#2b2e33"; k.fillRect(px - a, py - b, 2 * a, 2 * b);
       k.fillStyle = phase === "eteinte" ? "#5a3320" : phase === "alerte" ? (Math.floor(t / 100) % 2 ? "#ffb020" : "#7a3a10") : "#ff5a1c";
-      k.beginPath(); k.arc(s * long / 2, 0, large * 0.24, 0, 2 * Math.PI); k.fill();
+      k.beginPath(); k.arc(px, py, large * 0.24, 0, 2 * Math.PI); k.fill();
     }
     k.restore();
+  }
+
+  // Lave du boss : deux images carrées qui se répètent, calculées une seule fois. « croute » : des plaques sombres
+  // séparées par des fissures brûlantes ; « coulee » : des filets de lave claire qui glissent par-dessus.
+  let motifsLave = null;
+  function motifs() {
+    if (motifsLave) return motifsLave;
+    const N = 320, G = 10, bosses = periode => (x, y) => {              // relief doux, qui se répète sans raccord
+      const g = (i, j) => melange(((i % periode) + periode) % periode * 31.7 + ((j % periode) + periode) % periode * 17.3 + periode);
+      const i = Math.floor(x * periode), j = Math.floor(y * periode), u = x * periode - i, v = y * periode - j, f = q => q * q * (3 - 2 * q);
+      return (g(i, j) * (1 - f(u)) + g(i + 1, j) * f(u)) * (1 - f(v)) + (g(i, j + 1) * (1 - f(u)) + g(i + 1, j + 1) * f(u)) * f(v);
+    };
+    const gros = bosses(5), moyen = bosses(11), fin = bosses(29), grain = bosses(80), image = () => { const c = document.createElement("canvas"); c.width = c.height = N; return c; };
+    const etapes = [[0, 24, 10, 8], [0.22, 62, 16, 8], [0.42, 150, 26, 4], [0.62, 232, 74, 6], [0.8, 255, 150, 26], [1, 255, 236, 140]];
+    const teinte = q => { let i = 1; while (i < etapes.length - 1 && q > etapes[i][0]) i++; const [a, b] = [etapes[i - 1], etapes[i]], u = Math.max(0, Math.min(1, (q - a[0]) / (b[0] - a[0]))); return [1, 2, 3].map(n => a[n] + (b[n] - a[n]) * u); };
+    const croute = image(), coulee = image(), kc = croute.getContext("2d"), kl = coulee.getContext("2d"), dc = kc.createImageData(N, N), dl = kl.createImageData(N, N);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const u = x / N, v = y / N, m = moyen(u, v), f = fin(u, v), g = gros(u, v);
+      const px = u * G + (m - 0.5) * 1.1 + (f - 0.5) * 0.35, py = v * G + (moyen(v, u) - 0.5) * 1.1 + (fin(v, u) - 0.5) * 0.35;
+      let d1 = 9, d2 = 9;                                               // distance à la fissure la plus proche
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+        const ci = Math.floor(px) + i, cj = Math.floor(py) + j, n = ((ci % G) + G) % G * 7.13 + ((cj % G) + G) % G * 91.7;
+        const d = Math.hypot(ci + melange(n) - px, cj + melange(n + 0.5) - py);
+        if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+      }
+      const fissure = Math.exp(-(d2 - d1) * (9 - 6.5 * g)), i = 4 * (y * N + x);
+      const [ro, ve, bl] = teinte(fissure * 0.72 + g * 0.34 + (grain(u, v) - 0.5) * 0.12 + (f - 0.5) * 0.1);
+      dc.data[i] = ro; dc.data[i + 1] = ve; dc.data[i + 2] = bl; dc.data[i + 3] = 255;
+      const filet = Math.max(0, 1 - Math.abs(gros(v, u) * 0.6 + m * 0.4 - 0.5) * 13);
+      dl.data[i] = 255; dl.data[i + 1] = 120 + 110 * filet; dl.data[i + 2] = 20 + 80 * filet; dl.data[i + 3] = 190 * filet * filet;
+    }
+    kc.putImageData(dc, 0, 0); kl.putImageData(dl, 0, 0);
+    return motifsLave = { croute: ctx.createPattern(croute, "repeat"), coulee: ctx.createPattern(coulee, "repeat"), taille: N };
+  }
+  // Couleur du métal, de sombre (0) à chauffé à blanc (1).
+  function metalChaud(q) {
+    const e = [[70, 74, 80], [120, 28, 14], [226, 60, 14], [255, 150, 36], [255, 236, 160]], u = Math.max(0, Math.min(0.999, q)) * 4, i = Math.floor(u);
+    return `rgb(${e[i].map((n, j) => Math.round(n + (e[i + 1][j] - n) * (u - i))).join()})`;
+  }
+
+  // Peindre toute la lave coûte cher : on la peint dans une image réduite, 14 fois par seconde, et on recopie cette image.
+  let calque = null;
+  function dessinerCoulee(t) {
+    if (!combat.inondees) return;
+    const L = Math.ceil(innerWidth * 0.7), H = Math.ceil(innerHeight * 0.7);
+    if (!calque || calque.image.width !== L || calque.image.height !== H) {
+      const image = document.createElement("canvas"); image.width = L; image.height = H;
+      calque = { image, k: image.getContext("2d"), quand: null, combat: null };
+    }
+    if (calque.combat !== combat || calque.quand === null || Math.abs(t - calque.quand) > 70) {
+      const k = calque.k;
+      k.setTransform(1, 0, 0, 1, 0, 0); k.clearRect(0, 0, L, H); k.setTransform(L / innerWidth, 0, 0, H / innerHeight, 0, 0);
+      peindreCoulee(k, t);
+      calque.quand = t; calque.combat = combat;
+    }
+    ctx.drawImage(calque.image, 0, 0, innerWidth, innerHeight);
+  }
+  // Le contour de la lave se calcule sur une petite grille (FINESSE points par case) : on y pose les cases inondées,
+  // on adoucit pour arrondir les angles, puis un peu de hasard ondule le bord. Aucune ligne droite ne survit.
+  const FINESSE = 18, BORD = 0.5;                       // BORD : marge autour du plateau, en cases
+  let grille = null;
+  function preparerGrille() {
+    const L = Math.round((zone.colonnes + 2 * BORD) * FINESSE), H = Math.round((zone.lignes + 2 * BORD) * FINESSE);
+    if (grille?.L === L && grille.H === H) return grille;
+    const image = () => { const c = document.createElement("canvas"); c.width = L; c.height = H; return c; };
+    const bruit = (pas, graine) => {                    // bosses douces de « pas » points de large
+      const n = new Float32Array(L * H), g = (i, j) => melange(i * 31.7 + j * 17.3 + graine) - 0.5, f = q => q * q * (3 - 2 * q);
+      for (let y = 0; y < H; y++) for (let x = 0; x < L; x++) {
+        const i = Math.floor(x / pas), j = Math.floor(y / pas), u = f(x / pas - i), v = f(y / pas - j);
+        n[y * L + x] = (g(i, j) * (1 - u) + g(i + 1, j) * u) * (1 - v) + (g(i, j + 1) * (1 - u) + g(i + 1, j + 1) * u) * v;
+      }
+      return n;
+    };
+    const grosA = bruit(9, 1), fin = bruit(4, 2), grosB = bruit(10, 3);
+    for (let i = 0; i < fin.length; i++) grosA[i] = grosA[i] * 0.75 + fin[i] * 0.35;
+    const masque = image(), rive = image(), km = masque.getContext("2d"), kr = rive.getContext("2d");
+    return grille = { L, H, plein: new Float32Array(L * H), temp: new Float32Array(L * H), grosA, grosB, masque, rive, km, kr, dm: km.createImageData(L, H), dr: kr.createImageData(L, H) };
+  }
+  // Moyenne de chaque point avec ses voisins, en ligne puis en colonne.
+  function adoucir(a, temp, L, H, r) {
+    const n = 2 * r + 1;
+    for (let y = 0; y < H; y++) { let s = 0; const d = y * L; for (let x = -r; x < L; x++) { if (x + r < L) s += a[d + x + r]; if (x - r - 1 >= 0) s -= a[d + x - r - 1]; if (x >= 0) temp[d + x] = s / n; } }
+    for (let x = 0; x < L; x++) { let s = 0; for (let y = -r; y < H; y++) { if (y + r < H) s += temp[(y + r) * L + x]; if (y - r - 1 >= 0) s -= temp[(y - r - 1) * L + x]; if (y >= 0) a[y * L + x] = s / n; } }
+  }
+
+  function peindreCoulee(kl, t) {
+    const fronts = [], jeunes = [], { lave, voisins, murs, fondus } = combat, C = zone.colonnes, e = echelle, N = preparerGrille(), { L, H, plein } = N;
+    plein.fill(0);
+    // Remplit un rectangle (en cases) ; « garder » choisit, point par point, ce qui est vraiment inondé
+    const rect = (x, y, l, h, garder = null) => {
+      const x0 = Math.round((x + BORD) * FINESSE), x1 = Math.round((x + l + BORD) * FINESSE), y0 = Math.round((y + BORD) * FINESSE), y1 = Math.round((y + h + BORD) * FINESSE);
+      for (let j = y0; j < y1; j++) for (let i = x0; i < x1; i++) if (!garder || garder((i + 0.5) / FINESSE - BORD, (j + 0.5) / FINESSE - BORD)) plein[j * L + i] = 1;
+    };
+    lave.forEach((f, i) => {
+      if (!f) return;
+      const [c, l] = Fonderie.lieu(zone, i), { de, p } = f;
+      if (f.age < 12) jeunes.push([c + 0.5, l + 0.5, p * (1 - f.age / 12)]);
+      if (de < 0) { if (p >= 1) rect(c + 0.1, l + 0.1, 0.8, 0.8); else rect(c + 0.1, l + 0.1, 0.8, 0.8, (x, y) => Math.hypot(x - c - 0.5, y - l - 0.5) < 0.57 * p); }
+      else {
+        const [vc, vl] = Fonderie.lieu(zone, de), dc = c - vc, dl = l - vl, s = p - 0.1;       // la case se remplit depuis son entrée
+        // Le front avance en langue : le milieu du couloir d'abord, les côtés ensuite
+        const retard = (f.debit < 1 ? 3.4 : 2) * Math.min(1, (1 - p) * 3);
+        const langue = p >= 1 ? null : (x, y) => {
+          const avance = dc ? (dc > 0 ? x - c : c + 1 - x) : dl > 0 ? y - l : l + 1 - y, travers = dc ? y - l - 0.5 : x - c - 0.5;
+          return avance < s + 0.05 - retard * travers * travers + 0.05 * Math.sin(travers * 17 + i * 2.1 + t / 900) * Math.min(1, p * 4);
+        };
+        rect(dc < 0 ? c + 0.1 : dc > 0 ? c - 0.1 : c + 0.1, dl > 0 ? l - 0.1 : l + 0.1, dc ? 1 : 0.8, dl ? 1 : 0.8, langue);
+        if (p < 1) fronts.push({ x: dc ? (dc > 0 ? c + s : c + 1 - s) : c + 0.5, y: dl ? (dl > 0 ? l + s : l + 1 - s) : l + 0.5, vertical: !!dc, graine: i * 7 });
+      }
+      if (p >= 1) for (const [v, k] of voisins[i]) {                      // deux coulées qui se rejoignent
+        if (v < i || murs[k] || !(lave[v]?.p >= 1)) continue;
+        if (v === i + 1) rect(c + 0.9, l + 0.1, 0.2, 0.8); else rect(c + 0.1, l + 0.9, 0.8, 0.2);
+      }
+      // Coin commun à 4 cases inondées, dont un mur au moins a fondu : le poteau disparaît aussi
+      if (p >= 1 && c + 1 < C && l + 1 < zone.lignes && [i + 1, i + C, i + C + 1].every(v => lave[v]?.p >= 1)) {
+        const autour = [2 * i, 2 * i + 1, 2 * (i + C), 2 * (i + 1) + 1];
+        if (autour.every(k => !murs[k]) && autour.some(k => fondus[k])) rect(c + 0.9, l + 0.9, 0.2, 0.2);
+      }
+    });
+    adoucir(plein, N.temp, L, H, 2); adoucir(plein, N.temp, L, H, 2);
+    const vague = 0.5 + 0.5 * Math.sin(t / 1700), dm = N.dm.data, dr = N.dr.data;
+    for (let i = 0; i < plein.length; i++) {
+      const o = 4 * i;
+      if (plein[i] < 0.02) { dm[o + 3] = dr[o + 3] = 0; continue; }
+      const q = plein[i] + (N.grosA[i] * (1.1 - 0.4 * vague) + N.grosB[i] * 0.7 * vague) * 0.75;
+      dm[o + 3] = plein[i] > 0.97 ? 255 : Math.max(0, Math.min(255, (q - 0.4) * 1100));
+      // La rive refroidit : croûte sombre au bord, qui donne de l'épaisseur
+      dr[o] = 38; dr[o + 1] = 9; dr[o + 2] = 5; dr[o + 3] = plein[i] > 0.97 ? 0 : dm[o + 3] * 0.8 * Math.max(0, Math.min(1, (0.78 - q) * 3.2));
+    }
+    N.km.putImageData(N.dm, 0, 0); N.kr.putImageData(N.dr, 0, 0);
+    const gx = ox - BORD * e, gy = oy - BORD * e, gl = L / FINESSE * e, gh = H / FINESSE * e;
+    const M = motifs(), z = e * 4.5 / M.taille;                           // une image couvre 4,5 cases
+    const remplir = (motif, dx, dy, zoom) => { motif.setTransform(new DOMMatrix([zoom, 0, 0, zoom, ox + dx * e, oy + dy * e])); kl.fillStyle = motif; kl.fillRect(gx, gy, gl, gh); };
+    remplir(M.croute, t / 26000 + 0.12 * Math.sin(t / 3100), t / 41000, z);
+    kl.save(); kl.globalCompositeOperation = "lighter";
+    kl.globalAlpha = 0.5 + 0.15 * Math.sin(t / 900); remplir(M.coulee, t / 9000, t / 14000, z * 1.3);
+    const chaud = lueur("255,120,20");                                    // la lave fraîche est plus claire que la croûte ancienne
+    for (const [x, y, q] of jeunes) { kl.globalAlpha = 0.6 * q; kl.drawImage(chaud, ox + (x - 0.95) * e, oy + (y - 0.95) * e, 1.9 * e, 1.9 * e); }
+    kl.globalAlpha = 1; kl.globalCompositeOperation = "destination-in"; kl.drawImage(N.masque, gx, gy, gl, gh);   // on ne garde que la forme
+    kl.globalCompositeOperation = "source-over"; kl.drawImage(N.rive, gx, gy, gl, gh);
+    kl.restore();
+    for (let n = 0; n < lave.length; n += 3) {                            // grosses bulles qui gonflent et éclatent
+      const u = t / 2600 + melange(n) * 9, s = u % 1, i = (n + Math.floor(u) * 7) % lave.length;
+      if (!(lave[i]?.p >= 1) || s > 0.5) continue;
+      const [c, l] = Fonderie.lieu(zone, i), x = ox + (c + 0.3 + 0.4 * melange(i + Math.floor(u))) * e, y = oy + (l + 0.3 + 0.4 * melange(i * 3 + Math.floor(u))) * e, q = s * 2;
+      if (q < 0.75) {
+        const r = e * 0.1 * q / 0.75;
+        kl.fillStyle = "#ff8a1c"; kl.beginPath(); kl.arc(x, y, r, 0, 2 * Math.PI); kl.fill();
+        kl.strokeStyle = "#5a1206"; kl.lineWidth = 1.2; kl.stroke();
+        kl.fillStyle = "rgba(255,245,190,0.9)"; kl.beginPath(); kl.arc(x - r * 0.3, y - r * 0.35, r * 0.28, 0, 2 * Math.PI); kl.fill();
+      } else { kl.strokeStyle = `rgba(255,225,120,${(1 - q) * 4})`; kl.lineWidth = 2; kl.beginPath(); kl.arc(x, y, e * (0.1 + 0.25 * (q - 0.75)), 0, 2 * Math.PI); kl.stroke(); }
+    }
+    for (const f of fronts) {                                             // le front éclaire le sol et crache des étincelles
+      const x = ox + f.x * e, y = oy + f.y * e, a = e * (f.vertical ? 0.42 : 0.62), b = e * (f.vertical ? 0.62 : 0.42);
+      kl.globalAlpha = 0.5; kl.drawImage(lueur("255,120,20"), x - a, y - b, 2 * a, 2 * b);
+      kl.globalAlpha = 0.75; kl.drawImage(lueur("255,215,110"), x - a * 0.5, y - b * 0.5, a, b);
+      kl.fillStyle = "#fff0a0";
+      for (let i = 0; i < 3; i++) {
+        const u = t / 700 + i / 3, s = u % 1, d = (melange(Math.floor(u) * 3 + i + f.graine) - 0.5) * 0.7 * e;
+        kl.globalAlpha = 1 - s; kl.beginPath(); kl.arc(x + (f.vertical ? 0 : d), y + (f.vertical ? d : 0) - s * e * 0.35, e * 0.016, 0, 2 * Math.PI); kl.fill();
+      }
+    }
+    kl.globalAlpha = 1;
+  }
+  // Murs du plan au contact de la lave : ils rougissent, puis blanchissent juste avant de fondre.
+  function dessinerMursChauds(t) {
+    const e = echelle;
+    combat.chaleur.forEach((s, k) => {
+      if (combat.murs[k] !== 1 || s < 1) return;
+      const m = Fonderie.rectangle(zone, k), q = s / Fonderie.REGLAGES.lave.fonte, tremble = q > 0.8 ? Math.sin(t / 30 + k) * e * 0.012 : 0;
+      const x = ox + (m.x + m.l / 2) * e + tremble, y = oy + (m.y + m.h / 2) * e;
+      const tache = (rvb, long, large, alpha) => { const a = (m.vertical ? large : long) * e, b = (m.vertical ? long : large) * e; ctx.globalAlpha = alpha; ctx.drawImage(lueur(rvb), x - a, y - b, 2 * a, 2 * b); };
+      // Des lueurs plutôt qu'un rectangle : on voit encore les briques, le milieu chauffe d'abord
+      tache("235,45,10", 0.6, 0.2, 0.9 * q);
+      tache("255,125,25", 0.62 * q, 0.16, 0.95 * q);
+      if (q > 0.5) tache("255,230,130", 0.6 * q, 0.1, (q - 0.5) * 1.9);
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  // Un mur du bras : plaque d'acier à chevrons, chauffée au rouge (chaud = 1) puis qui refroidit (0). (x, y) = son centre, en pixels.
+  function dessinerMurPose(x, y, vertical, chaud, taille = 1) {
+    const long = echelle * 1.2 * taille, large = echelle * 0.2 * taille;
+    ctx.save(); ctx.translate(x, y); if (vertical) ctx.rotate(Math.PI / 2);
+    if (chaud > 0) { ctx.globalAlpha = 0.7 * chaud; ctx.drawImage(lueur("255,90,15"), -long * 0.72, -large * 2.2, long * 1.44, large * 4.4); ctx.globalAlpha = 1; }
+    ctx.fillStyle = "#2a2d31"; ctx.fillRect(-long / 2, -large / 2, long, large);
+    ctx.save(); ctx.beginPath(); ctx.rect(-long / 2, -large * 0.36, long, large * 0.72); ctx.clip();
+    ctx.fillStyle = "#ff8a1c";
+    for (let i = -4; i < 5; i++) {
+      const u = i * long / 8;
+      ctx.beginPath(); ctx.moveTo(u, large / 2); ctx.lineTo(u + long / 16, large / 2); ctx.lineTo(u + long / 16 + large * 0.6, -large / 2); ctx.lineTo(u + large * 0.6, -large / 2); ctx.fill();
+    }
+    ctx.fillStyle = "rgba(255,255,255,0.25)"; ctx.fillRect(-long / 2, -large * 0.36, long, large * 0.16);
+    ctx.restore();
+    if (chaud > 0) {                                                      // métal brûlant par-dessus les chevrons
+      ctx.globalAlpha = Math.min(1, chaud * 1.8); ctx.fillStyle = metalChaud(0.25 + 0.5 * chaud); ctx.fillRect(-long / 2, -large / 2, long, large);
+      ctx.fillStyle = metalChaud(0.45 + 0.54 * chaud); ctx.fillRect(-long * 0.47, -large * 0.22, long * 0.94, large * 0.44);
+    }
+    ctx.restore();
+  }
+
+  function dessinerMursPoses() {
+    for (const m of combat.poses) {
+      const x = ox + (m.x + m.l / 2) * echelle, y = oy + (m.y + m.h / 2) * echelle, age = combat.depuis - m.instant;
+      dessinerMurPose(x, y, m.vertical, Math.max(0, 1 - age / 6, combat.chaleur[m.passage] / Fonderie.REGLAGES.lave.fonte));
+    }
+  }
+  function dessinerBras(t) {
+    const px = x => ox + x * echelle, py = y => oy + y * echelle, { phase, p, cible, porte, x, y } = combat.bras, S = combat.socle, K = combat.chaudron, e = echelle;
+    if (cible) {                                      // l'endroit visé clignote : on peut réagir
+      ctx.globalAlpha = 0.4 + 0.3 * Math.sin(t / 70); ctx.fillStyle = "#ff3b1c";
+      ctx.fillRect(px(cible.x), py(cible.y), cible.l * e, cible.h * e); ctx.globalAlpha = 1;
+    }
+    // Chaudron de métal fondu, posé sur le mur à côté de la sortie
+    const kx = px(K.x), ky = py(K.y), rk = e * 0.27;
+    ctx.globalAlpha = 0.5 + 0.15 * Math.sin(t / 300); ctx.drawImage(lueur("255,110,20"), kx - rk * 2, ky - rk * 2, rk * 4, rk * 4); ctx.globalAlpha = 1;
+    ctx.fillStyle = "#17191c"; ctx.beginPath(); ctx.arc(kx, ky, rk, 0, 2 * Math.PI); ctx.fill();
+    ctx.strokeStyle = "#59616a"; ctx.lineWidth = e * 0.035; ctx.stroke();
+    const bain = ctx.createRadialGradient(kx, ky, rk * 0.1, kx, ky, rk * 0.75);
+    bain.addColorStop(0, "#fff3b0"); bain.addColorStop(0.5, "#ffa62b"); bain.addColorStop(1, "#d93a08");
+    ctx.fillStyle = bain; ctx.beginPath(); ctx.arc(kx, ky, rk * 0.75, 0, 2 * Math.PI); ctx.fill();
+    if (phase === "trempe") for (let i = 0; i < 8; i++) {                 // éclaboussures quand il trempe un mur
+      const s = (p * 2 + i / 8) % 1, a = i * 0.785; ctx.globalAlpha = 1 - s; ctx.fillStyle = "#ffd35c";
+      ctx.beginPath(); ctx.arc(kx + Math.cos(a) * rk * (0.5 + 1.2 * s), ky + Math.sin(a) * rk * (0.5 + 1.2 * s) - Math.sin(Math.PI * s) * e * 0.2, e * 0.022, 0, 2 * Math.PI); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    // Le bras : deux tubes, toujours pliés du côté où il reste de la place sur le plateau
+    const dx = x - S.x, dy = y - S.y, d = Math.hypot(dx, dy) || 1, pli = Math.max(0.8, 1.7 - d * 0.15);
+    const mxC = (S.x + x) / 2, myC = (S.y + y) / 2, versCentre = -dy * (zone.colonnes / 2 - mxC) + dx * (zone.lignes / 2 - myC);
+    combat.coude = (combat.coude ?? 1) + ((d < 1.5 ? Math.sign(combat.coude ?? 1) : Math.sign(versCentre) || 1) - (combat.coude ?? 1)) * 0.06;   // il change de côté en douceur
+    const sx = px(S.x), sy = py(S.y), mx = px(x), my = py(y), cx = px(mxC - dy / d * pli * combat.coude), cy = py(myC + dx / d * pli * combat.coude);
+    const haut = phase === "pose" ? 1 - p : phase === "trempe" ? 0.4 : 1, vertical = cible ? cible.vertical : false;
+    const ligne = (ex, ey, largeur, couleur) => { ctx.strokeStyle = couleur; ctx.lineWidth = largeur * e; ctx.beginPath(); ctx.moveTo(sx + ex, sy + ey); ctx.lineTo(cx + ex, cy + ey); ctx.lineTo(mx + ex, my + ey); ctx.stroke(); };
+    ctx.save(); ctx.lineCap = ctx.lineJoin = "round";
+    ligne(e * 0.12 * haut, e * 0.17 * haut, 0.19, "rgba(0,0,0,0.3)");
+    if (porte) dessinerMurPose(mx, my, vertical, 1, 1 + 0.12 * haut);
+    ligne(0, 0, 0.2, "#23272c"); ligne(0, 0, 0.15, "#f0a11e"); ligne(-e * 0.02, -e * 0.03, 0.04, "#ffd98a");
+    ctx.lineCap = "butt";                             // vérins chromés
+    for (const [ax, ay, bx, by] of [[sx, sy, cx, cy], [cx, cy, mx, my]]) {
+      ctx.strokeStyle = "#d9e0e6"; ctx.lineWidth = e * 0.045; ctx.beginPath(); ctx.moveTo(ax + (bx - ax) * 0.3, ay + (by - ay) * 0.3); ctx.lineTo(ax + (bx - ax) * 0.72, ay + (by - ay) * 0.72); ctx.stroke();
+    }
+    ctx.translate(mx, my); if (!vertical) ctx.rotate(Math.PI / 2);        // pince
+    ctx.strokeStyle = "#23272c"; ctx.lineWidth = e * 0.07; ctx.lineCap = "round";
+    const ouvre = porte ? 0.13 : 0.2;
+    for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(s * e * ouvre, -e * 0.1); ctx.lineTo(s * e * ouvre, e * 0.12); ctx.stroke(); }
+    ctx.restore();
+    for (const [ax, ay, ra] of [[cx, cy, 0.13], [mx, my, 0.1]]) {
+      ctx.fillStyle = "#23272c"; ctx.beginPath(); ctx.arc(ax, ay, ra * e, 0, 2 * Math.PI); ctx.fill();
+      ctx.fillStyle = "#aeb7c0"; ctx.beginPath(); ctx.arc(ax, ay, ra * e * 0.55, 0, 2 * Math.PI); ctx.fill();
+    }
+    // Socle dans le mur, avec un voyant : rouge quand il vise
+    ctx.fillStyle = "#23272c"; ctx.beginPath(); ctx.arc(sx, sy, e * 0.19, 0, 2 * Math.PI); ctx.fill();
+    ctx.fillStyle = "#f0a11e"; ctx.beginPath(); ctx.arc(sx, sy, e * 0.14, 0, 2 * Math.PI); ctx.fill();
+    ctx.fillStyle = cible ? (Math.floor(t / 150) % 2 ? "#ff3b1c" : "#7a1206") : "#4be36a"; ctx.beginPath(); ctx.arc(sx, sy, e * 0.06, 0, 2 * Math.PI); ctx.fill();
   }
 
   // Un bloc carré façon jeu de blocs : biseau clair en haut à gauche, sombre en bas à droite.
@@ -1798,8 +2200,9 @@ const Jeu = (() => {
       }
     }
     for (const m of zone.mobiles) dessinerMobile(m, t);
-    if (T.acide) dessinerBulles(t);
-    for (const m of zone.electriques) dessinerElectrique(ctx, ox, oy, echelle, m, t);
+    if (combat && zone === principal) { dessinerCoulee(t); dessinerMursChauds(t); dessinerMursPoses(); }
+    if (T.acide) dessinerAcide(t);
+    for (const m of zone.electriques) dessinerElectrique(ctx, ox, oy, echelle, m, t, invincible() || billes.some(b => b.traverse));
     for (const f of zone.flammes) dessinerFlamme(ctx, ox, oy, echelle, f, etatFlamme(f, tempsPartie()), t);
     // Étoile du bonus, qui palpite
     if (zone.bonus && !bonusPris && zone.cle) {          // bille de couleur, dans un halo qui palpite
@@ -1867,6 +2270,7 @@ const Jeu = (() => {
     if (zone === principal && araignee) dessinerNids(t);
     for (const b of billes) dessinerBille(b, g);
     if (zone === principal && araignee) dessinerAraignees(t);
+    if (zone === principal && combat) dessinerBras(t);
     if (zone === principal) for (const f of poissons) dessinerPoisson(f, t);
   }
 
@@ -1907,6 +2311,7 @@ const Jeu = (() => {
     ui.menuFin.addEventListener("click", () => montrerMenu(partieDe(principal.numero)));
     ui.retourParties.addEventListener("click", () => montrerMenu());
     ui.boutonHof.addEventListener("click", montrerHof);
+    ui.reverrouiller.addEventListener("click", toucherVerrou);
     ui.fermerHof.addEventListener("click", () => { ui.hof.hidden = true; });
     construireClavier();
     ui.enregistrer.addEventListener("click", () => enregistrerSiBesoin());
@@ -1943,7 +2348,8 @@ const Jeu = (() => {
       let t = precedent ?? 0;
       for (let i = 0; i < Math.round(secondes * 60); i++) etape(t += 1000 / 60);
     },
-    etatFlamme,
+    etatFlamme, etatAcide,
+    combat: () => combat,
     boss: () => ({ araignee, petites, nids, reveil: reveilBoss }),
     secret: () => principal.secret, utiliser, aspiration: (x, y) => aspiration({ x, y, ignorer: null }), poissons: () => poissons, principal: () => principal, zone: () => zone, montrerMenu, jouer, etatMobile, lireHof, debloque, calculerPoints,
     temps: () => tempsPartie(),
