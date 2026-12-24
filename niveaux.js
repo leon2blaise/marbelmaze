@@ -3,6 +3,7 @@
 //   S     départ de la bille                    A  trou d'arrivée
 //   SA    départ posé sur la sortie : elle est fermée tant qu'il manque une bille de couleur (salles à « cle »)
 //   O     trou piégé : la bille y tombe et repart du départ (on peut le contourner en longeant un mur)
+//         Le « bonus » écrit dans une salle n'est utilisé que par le tutoriel : ailleurs, jeu.js le tire au sort.
 //   P     trou rose : mène à une salle bonus (la 1re salle de « salles » pour le 1er P lu, etc.)
 //   B     bonus à ramasser (dans une salle bonus ; la sortie de la salle est son A)
 //   F     poisson (niveau aquatique) : part de cette case et se promène dans les couloirs

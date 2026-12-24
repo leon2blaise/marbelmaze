@@ -572,8 +572,34 @@ const Jeu = (() => {
     recommencer();
   }
 
+  // Bonus qui servent à quelque chose dans ce niveau : pas de bouchons sans trous, pas d'invincibilité sans rien à braver.
+  function bonusPossibles(z) {
+    const T = THEMES[z.theme] || THEMES.classique, liste = ["multibille"];
+    if (z.pieges.length) liste.push("bouchons", "teleporteur");
+    if (T.acide || z.zombies.length || z.karts.length) liste.push("invincible");
+    return liste;
+  }
+  // À chaque partie, chaque salle bonus tire son bonus au sort (deux salles : deux bonus différents).
+  // Le tutoriel garde le sien : ses conseils l'expliquent pas à pas.
+  function tirerBonus(z) {
+    if (z.tutoriel || pourTests.bonusFixes) return;
+    let sac = [];
+    for (const s of z.salles) {
+      if (s.cle) continue;                       // labyrinthe à bille de couleur : pas de bonus
+      if (!sac.length) sac = bonusPossibles(z);
+      s.typeBonus = sac.splice(Math.floor(Math.random() * sac.length), 1)[0];
+      s.nom = BONUS[s.typeBonus].nom;
+    }
+  }
+  function detailInvincible() {
+    if (glouton) return "fonce dans les karts et le Croque-Pneus, pendant 12 s";
+    if (THEMES[principal.theme]?.cubes) return "ni la lave ni les zombies ne t'arrêtent, pendant 12 s";
+    return BONUS.invincible.detail;
+  }
+
   function recommencer() {
     enregistrerSiBesoin();
+    tirerBonus(principal);
     chutes = 0; arrivees = 0; perdues = 0; debut = null; finTemps = null;
     clesPrises = new Set(); ouvertureDepuis = null; salleCourante = null;
     rosesUtilises = new Set(); bouchonsJusqua = 0; invincibleJusqua = 0; teleports = 0;
@@ -603,7 +629,7 @@ const Jeu = (() => {
     zone = z;
     ui.niveau.textContent = zone === principal
       ? `${nomNumero(principal.numero)} · ${principal.nom}`
-      : zone === principal.secret ? `🤫 ${zone.nom}` : zone.cle ? zone.nom : `Salle bonus · ${zone.nom}`;
+      : zone === principal.secret ? `🤫 ${zone.nom}` : zone.cle ? zone.nom : `Salle bonus · ${principal.tutoriel || pourTests.bonusFixes ? zone.nom : "Surprise"}`;
     dimensionner();
   }
 
@@ -696,7 +722,7 @@ const Jeu = (() => {
     if (type === "bouchons") bouchonsJusqua = Math.max(maintenant, bouchonsJusqua) + DUREE_BOUCHONS * 1000;
     if (type === "teleporteur") teleports++;
     if (THEMES[principal.theme]?.cubes) annoncer(`${BONUS[type].nom} activé : ${BONUS[type].detail.replace("trous rouges", "trous de lave").replace("trou rouge", "trou de lave")}`);
-    else annoncer(`${BONUS[type].nom} activé : ${THEMES[principal.theme]?.acide ? BONUS[type].detail.replace("le prochain trou rouge te fait ressortir par un autre", "le prochain trou d'acide te fait ressortir par un autre") : BONUS[type].detail}`);
+    else annoncer(`${BONUS[type].nom} activé : ${THEMES[principal.theme]?.acide ? BONUS[type].detail.replace("trous rouges", "trous d'acide").replace("trou rouge", "trou d'acide") : BONUS[type].detail}`);
     afficherReserve();
   }
 
@@ -871,12 +897,17 @@ const Jeu = (() => {
     if (!liste.length) return;
     f.de = f.vers; f.vers = liste[Math.floor(hasardP() * liste.length)]; f.avance = 0;
   }
-  function avancerZombies(dt) { for (const f of zombies) promener(f, ZOMBIE.vitesse, ZOMBIE.decalage, 0.6, v => f.coin.has(v), dt); }
+  // Touché par une bille invincible : un zombie ou un kart tourne sur lui-même, sans avancer ni gêner.
+  const TOUPIE = 2000;                           // millisecondes
+  const sonne = f => maintenant < f.toupie;
+  const angleToupie = (f, t) => t < f.toupie ? f.angle + 6 * Math.PI * (1 - (f.toupie - t) / TOUPIE) ** 0.5 : f.angle;
+  function avancerZombies(dt) { for (const f of zombies) if (!sonne(f)) promener(f, ZOMBIE.vitesse, ZOMBIE.decalage, 0.6, v => f.coin.has(v), dt); }
   function verifierZombies() {
     for (const b of billes) {
       if (b.mode !== "roule") continue;
-      const f = zombies.find(f => Math.hypot(f.x - b.x, f.y - b.y) < ZOMBIE.prise);
+      const f = zombies.find(f => !sonne(f) && Math.hypot(f.x - b.x, f.y - b.y) < ZOMBIE.prise);
       if (!f) continue;
+      if (invincible()) { f.toupie = maintenant + TOUPIE; annoncer("Bien joué ! Le zombie est sonné"); continue; }
       chutes++;
       if (billes.filter(x => x !== b && x.vers !== zone.arrivee).length || arrivees) tomber(b, f, () => { retirer(b); perdues++; annoncer("Un zombie a attrapé une bille !"); });
       else tomber(b, f, () => { placerBille(b, principal.depart); annoncer("Un zombie t'a attrapé ! Retour au départ"); });
@@ -895,6 +926,7 @@ const Jeu = (() => {
   }
   function avancerKarts(dt) {
     for (const f of karts) {
+      if (sonne(f)) { f.vx = f.vy = 0; continue; }
       const x = f.x, y = f.y;
       promener(f, KART.vitesse, KART.decalage, 1.1, v => !karts.interdit.has(v), dt);
       if (dt > 0) { f.vx = (f.x - x) / dt; f.vy = (f.y - y) / dt; }
@@ -904,7 +936,11 @@ const Jeu = (() => {
   function percuter(b) {
     for (const f of karts) {
       const dx = b.x - f.x, dy = b.y - f.y, d = Math.hypot(dx, dy), mini = b.rayon + KART.rayon;
-      if (d >= mini || d < 1e-6) continue;
+      if (sonne(f) || d >= mini || d < 1e-6) continue;
+      if (invincible()) {                                      // la bille passe, c'est le kart qui part en tête-à-queue
+        Object.assign(f, { toupie: maintenant + TOUPIE, choc: maintenant, cx: (b.x + f.x) / 2, cy: (b.y + f.y) / 2 });
+        annoncer("Boum ! Le kart part en tête-à-queue"); continue;
+      }
       const nx = dx / d, ny = dy / d, approche = (b.vx - f.vx) * nx + (b.vy - f.vy) * ny;
       const pousse = Math.min(mini - d, 0.05);                 // en douceur : jamais de saut par-dessus un mur
       b.x += nx * pousse; b.y += ny * pousse;
@@ -1206,7 +1242,7 @@ const Jeu = (() => {
             }
             if (salle.typeBonus === "invincible") {   // tout de suite, dès la sortie du labyrinthe annexe
               invincibleJusqua = maintenant + DUREE_INVINCIBLE * 1000;
-              annoncer(`${BONUS.invincible.nom} : ${glouton ? "touche le Croque-Pneus pour le renvoyer chez lui, pendant 12 s" : BONUS.invincible.detail} !`);
+              annoncer(`${BONUS.invincible.nom} : ${detailInvincible()} !`);
             }
             if (salle.typeBonus === "multibille") {   // tout de suite : deux billes de plus, à côté du trou rose
               for (const d of [-0.12, 0.12]) billes.push(nouvelleBille({ x: rose.x + d, y: rose.y - d }));
@@ -1244,7 +1280,10 @@ const Jeu = (() => {
     if (zone.bonus && !bonusPris && Math.hypot(b.x - zone.bonus.x, b.y - zone.bonus.y) < b.rayon + 0.18) {
       bonusPris = true;
       if (zone.cle) { clesPrises.add(zone.cle); annoncer(`Bille ${CLES[zone.cle].nom} attrapée ! Rejoins la sortie`); }
-      else annoncer(`Étoile ramassée : ${BONUS[zone.typeBonus].nom} ! Rejoins la sortie`);
+      else {
+        annoncer(`Étoile ramassée : ${BONUS[zone.typeBonus].nom} ! Rejoins la sortie`);
+        ui.niveau.textContent = `Salle bonus · ${zone.nom}`;       // la surprise est dévoilée
+      }
     }
 
     // Usine : mur électrique touché, ou flammes allumées → retour au départ.
@@ -1257,7 +1296,7 @@ const Jeu = (() => {
     }
 
     // Trous piégés : les fixes, et les trous mobiles quand ils sont ouverts
-    if (bouchonsActifs() || (invincible() && THEMES[zone.theme]?.acide)) return;
+    if (bouchonsActifs() || (invincible() && (THEMES[zone.theme]?.acide || THEMES[zone.theme]?.cubes))) return;
     const loin = Math.max(RAYON_PIEGE + b.rayon, (THEMES[zone.theme] || THEMES.classique).aspire ? ASPIRATION.portee + 0.3 : 0);
     if (b.ignorer && !dedans(b.ignorer, loin)) b.ignorer = null;   // sortie du téléporteur
     const acide = (THEMES[zone.theme] || THEMES.classique).acide;
@@ -2110,7 +2149,7 @@ const Jeu = (() => {
     k.restore();
   }
   function dessinerKarts(t) {
-    for (const f of karts) dessinerKart(ctx, ox + f.x * echelle, oy + f.y * echelle, echelle, f.angle, f.modele, t + f.modele * 90);
+    for (const f of karts) dessinerKart(ctx, ox + f.x * echelle, oy + f.y * echelle, echelle, angleToupie(f, t), f.modele, t + f.modele * 90);
     for (const f of karts) {                                    // éclat au moment du choc
       const s = (t - f.choc) / 350;
       if (s < 0 || s > 1) continue;
@@ -2633,7 +2672,8 @@ const Jeu = (() => {
     if (bouchonsActifs()) {
       const reste = Math.min(1, (bouchonsJusqua - t) / (DUREE_BOUCHONS * 1000));
       const clignote = reste < 0.25 && Math.floor(t / 150) % 2;   // les 2,5 dernières secondes
-      const bouches = zone.pieges.concat(zone.mobiles.filter(m => etatMobile(m, tempsPartie()).mortel));
+      const percees = T.acide ? zone.pieges.filter((p, n) => etatAcide(n, tempsPartie()).rayon > 0.05) : zone.pieges;
+      const bouches = percees.concat(zone.mobiles.filter(m => etatMobile(m, tempsPartie()).mortel));
       for (const p of bouches) {
         const x = ox + p.x * echelle, y = oy + p.y * echelle, r = (RAYON_PIEGE + 0.03) * echelle;
         if (T.cubes) {                                    // planches de bois, et une barre pour le temps restant
@@ -2676,7 +2716,7 @@ const Jeu = (() => {
     if (zone === principal) dessinerKarts(t);
     if (zone === principal && araignee) dessinerAraignees(t);
     if (zone === principal && combat) dessinerBras(t);
-    if (zone === principal) for (const f of zombies) dessinerZombie(ctx, ox + f.x * echelle, oy + f.y * echelle, echelle, f.angle, t + f.phase * 300);
+    if (zone === principal) for (const f of zombies) dessinerZombie(ctx, ox + f.x * echelle, oy + f.y * echelle, echelle, angleToupie(f, t), t + f.phase * 300);
     if (zone === principal) for (const f of poissons) dessinerPoisson(f, t);
   }
 

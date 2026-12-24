@@ -17,6 +17,7 @@
 <script src="../fonderie.js"></script>
 <script src="../jeu.js"></script>
 <script>
+Jeu.pourTests.bonusFixes = true;   // bonus de niveaux.js ; le tirage au sort a son propre test
 Jeu.demarrer();
 const T = Jeu.pourTests, lignes = [], echecs = [];
 // Temps simulé : le jeu avance image par image, sans dépendre du navigateur.
@@ -613,6 +614,39 @@ async function partie2() {
   T.placer(T.zone().bonus.x, T.zone().bonus.y); await attendre(100); await poser(T.zone().arrivee);
   G9().phase = "chasse"; G9().x = 0.5; G9().y = 0.5; T.placer(0.5, 0.5); await attendre(50);
   verifier(T.lire().invincible && T.lire().chutes === 0 && G9().phase === "dort", "invincible : on renvoie le Croque-Pneus dans son repaire");
+  // Invincible contre les karts : la bille n'est pas poussée, c'est le kart qui tourne sur lui-même
+  const K0 = T.karts()[0], posK = { x: K0.x, y: K0.y }; T.placer(K0.x + 0.1, K0.y); await attendre(50);
+  let bK = T.lire(); const arrete = { x: K0.x, y: K0.y };
+  verifier(bK.invincible && K0.toupie > 0 && Math.hypot(bK.x - posK.x - 0.1, bK.y - posK.y) < 0.02, "invincible : le kart touché part en tête-à-queue, la bille n'est pas bousculée");
+  await attendre(1000); verifier(K0.x === arrete.x && K0.y === arrete.y, "le kart reste arrêté pendant qu'il tourne");
+  T.placer(X.depart.x, X.depart.y); await attendre(1500); verifier(K0.x !== arrete.x || K0.y !== arrete.y, "puis il repart");
+  for (let i = 0; i < 300 && T.lire().invincible; i++) { G9().attente = 4; G9().phase = "dort"; await attendre(50); }
+  const K1 = T.karts()[1]; K1.toupie = 0; T.placer(K1.x + 0.1, K1.y); await attendre(50);
+  verifier(!T.lire().invincible && K1.toupie === 0 && Math.hypot(T.lire().x - K1.x, T.lire().y - K1.y) > 0.3, "plus invincible : les karts bousculent de nouveau la bille");
+
+  // Bonus tirés au sort à chaque partie, parmi ceux qui servent dans le niveau
+  T.bonusFixes = false;
+  const attendus = { 1: 3, 2: 3, 3: 3, 6: 4, 8: 4, 9: 2 };
+  for (const n of Object.keys(attendus).map(Number)) {
+    const vus = [new Set(), new Set()]; let doubles = 0;
+    for (let i = 0; i < 80; i++) { T.jouer(n); const s = T.principal().salles; s.forEach((z, j) => vus[j].add(z.typeBonus)); if (s[0].typeBonus === s[1].typeBonus) doubles++; }
+    verifier(vus.every(v => v.size === attendus[n]) && !doubles, `niveau ${n} : ${attendus[n]} bonus possibles dans chaque salle (${[...vus[0]].sort().join(", ")}), jamais deux fois le même`);
+  }
+  T.jouer(0); verifier(T.principal().salles[0].typeBonus === "bouchons", "le tutoriel garde ses bouchons");
+  T.jouer(4); verifier(T.principal().salles.every(s => s.cle && !s.typeBonus), "les quatre billes : les labyrinthes de couleur ne changent pas");
+  // Surprise : le nom du bonus n'est montré qu'une fois l'étoile prise ; zombies et lave ne font rien à une bille invincible
+  do T.jouer(8); while (T.principal().salles[0].typeBonus !== "invincible");
+  const Wi = T.principal(), titre = () => document.getElementById("niveau").textContent;
+  T.placer(Wi.depart.x + 0.2, Wi.depart.y); await attendre(50); await poser(Wi.roses[0]);
+  verifier(titre().includes("Surprise") && !titre().includes("Invincib"), "dans la salle, le bonus est une surprise");
+  T.placer(T.zone().bonus.x, T.zone().bonus.y); await attendre(100);
+  verifier(titre().includes("Invincibilité"), "l'étoile dévoile le bonus");
+  await poser(T.zone().arrivee);
+  const Zi = T.zombies()[0]; T.placer(Zi.x, Zi.y); await attendre(100);
+  verifier(T.lire().invincible && T.lire().chutes === 0 && Zi.toupie > 0, "invincible : le zombie touché est sonné, la bille continue");
+  T.placer(Wi.pieges[0].x, Wi.pieges[0].y); await attendre(100);
+  verifier(T.lire().chutes === 0 && T.lire().billes === 1, "invincible : on roule sur la lave du monde des cubes");
+  T.bonusFixes = true;
 
   // Bouton « Reverrouiller » : deux touches, tout se referme, mais records et hall of fame restent
   T.montrerMenu();
