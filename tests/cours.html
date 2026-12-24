@@ -3,21 +3,46 @@
 <body>
 <!-- Chaque solution doit être acceptée, chaque code de départ refusé, et les erreurs bien expliquées. -->
 <pre id="resultat">EN COURS</pre>
+<script src="../niveaux.js"></script>
 <script src="../cours/moteur.js"></script>
 <script src="../cours/programme.js"></script>
+<script src="../cours/chapitres/00-mini-jeu.js"></script>
 <script src="../cours/chapitres/01-premier-programme.js"></script>
 <script src="../cours/chapitres/02-variables.js"></script>
+<script src="../cours/chapitres/03-conditions.js"></script>
+<script src="../cours/chapitres/04-boucles.js"></script>
+<script src="../cours/chapitres/05-fonctions.js"></script>
+<script src="../cours/chapitres/06-tableaux-objets.js"></script>
+<script src="../cours/chapitres/07-canvas.js"></script>
+<script src="../cours/chapitres/08-bille.js"></script>
+<script src="../cours/chapitres/09-animer.js"></script>
+<script src="../cours/chapitres/10-clavier.js"></script>
+<script src="../cours/chapitres/11-vitesse.js"></script>
+<script src="../cours/chapitres/12-frottement.js"></script>
+<script src="../cours/chapitres/13-toucher.js"></script>
+<script src="../cours/chapitres/14-rebondir.js"></script>
+<script src="../cours/chapitres/15-plan.js"></script>
+<script src="../cours/chapitres/16-murs.js"></script>
+<script src="../cours/chapitres/17-trous.js"></script>
+<script src="../cours/chapitres/18-victoire.js"></script>
+<script src="../cours/chapitres/19-visite.js"></script>
+<script src="../cours/chapitres/20-niveau.js"></script>
+<script src="../cours/chapitres/21-inclinaison.js"></script>
+<script src="../cours/chapitres/22-ennemis.js"></script>
+<script src="../cours/chapitres/23-tests.js"></script>
 <script>
 (async () => {
   const lignes = [], echecs = [];
   const verifier = (ok, texte) => { lignes.push((ok ? "✓ " : "✗ ") + texte); if (!ok) echecs.push(texte); };
-  for (const [n, c] of Object.entries(CHAPITRES)) for (const e of c.etapes) {
-    if (e.type === "exercice") {
-      const bon = await Moteur.corriger(e, e.solution), depart = await Moteur.corriger(e, e.depart);
-      verifier(bon.reussi && !depart.reussi, `cours ${n}, « ${e.titre} » : solution acceptée, code de départ refusé`);
-    }
-    if (e.type === "essai" && e.langage === "js") verifier(!(await Moteur.executer(e.code)).erreur, `cours ${n}, ${e.id} : tourne sans erreur`);
-  }
+  // Six files en parallèle : le test reste court, sans surcharger l'ordinateur.
+  const taches = Object.entries(CHAPITRES).flatMap(([n, c]) => c.etapes.filter(e => e.type === "exercice" || (e.type === "essai" && e.langage !== "html")).map(e => async () => {
+    if (e.type === "essai") { const r = await (e.langage === "js" ? Moteur.executer(e.code) : Moteur.simuler(e.code, { images: 120 })); return [!r.erreur, `cours ${n}, ${e.id} : tourne sans erreur${r.erreur ? " → " + r.erreur.message : ""}`]; }
+    const bon = await Moteur.corriger(e, e.solution), depart = await Moteur.corriger(e, e.depart);
+    return [bon.reussi && !depart.reussi, `cours ${n}, « ${e.titre} » : solution acceptée, code de départ refusé` + (bon.reussi ? "" : ` → ${bon.message || bon.resultat.erreur.message}`) + (depart.reussi ? " → DÉPART ACCEPTÉ" : "")];
+  }));
+  const resultats = []; let suivante = 0;
+  await Promise.all(Array.from({ length: 6 }, async () => { while (suivante < taches.length) { const i = suivante++; resultats[i] = await taches[i](); } }));
+  for (const [ok, texte] of resultats) verifier(ok, texte);
   const exo = id => Object.values(CHAPITRES).flatMap(c => c.etapes).find(e => e.id === id);
   const triche = async (id, code) => !(await Moteur.corriger(exo(id), code)).reussi;
   verifier(await triche("2-avance", "let x = 2;\nconst vitesse = 3;\nconsole.log(2);console.log(5);console.log(8);"), "positions écrites à la main : refusé");
@@ -29,6 +54,19 @@
     ["while (true) {}", null, "s'arrête jamais"], ["while (true) console.log(1);", null, "sans fin"],
   ]) { const e = await erreur(code); verifier(e.ligne === ligne && e.message.includes(mot), `erreur expliquée : ${mot}` + (e.ligne === ligne ? "" : ` (ligne ${e.ligne})`) + (e.message?.includes(mot) ? "" : ` → ${e.message}`)); }
   verifier((await Moteur.executer('let name = "Zoé"; console.log(name);')).sortie[0] === "Zoé", "une variable peut s'appeler « name »");
+  // Dessin en direct : l'animation arrive dans la page, et le clavier jusqu'au programme.
+  const canvas = document.createElement("canvas"), pause = ms => new Promise(r => setTimeout(r, ms)), fautes = [];
+  const partie = Moteur.jouer(`const canvas = document.getElementById("jeu"); const ctx = canvas.getContext("2d"); let couleur = "rgb(255, 0, 0)";
+    addEventListener("keydown", e => { if (e.key === "a") couleur = "rgb(0, 0, 255)"; });
+    function boucle() { ctx.fillStyle = couleur; ctx.fillRect(0, 0, 400, 300); requestAnimationFrame(boucle); } requestAnimationFrame(boucle);`, canvas, { surLigne() {}, surErreur: e => fautes.push(e.message) });
+  const pixel = () => [...canvas.getContext("2d").getImageData(200, 150, 1, 1).data].join();
+  const devient = async voulu => { for (let i = 0; i < 40 && pixel() !== voulu; i++) await pause(100); return pixel() === voulu; };
+  verifier(await devient("255,0,0,255") && !fautes.length, "dessin en direct dans la page" + fautes.join());
+  partie.touche("keydown", "a");
+  verifier(await devient("0,0,255,255"), "le clavier arrive jusqu'au programme");
+  partie.arreter();
+  const bloque = await new Promise(r => { Moteur.jouer("while (true) {}", canvas, { surLigne() {}, surErreur: e => r(e.message) }); });
+  verifier(bloque.includes("tourne en rond"), "en direct aussi, une boucle sans fin est arrêtée");
   document.getElementById("resultat").textContent = lignes.concat(echecs.length ? `${echecs.length} ÉCHEC(S)` : "COURS BON").join("\n");
   // Lancé par tests/cours-navigateur.js : on lui envoie le résultat.
   const port = new URLSearchParams(location.search).get("port");

@@ -12,10 +12,9 @@ a { color: var(--mur-sombre); }
 #barre { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 24px; background: var(--code); }
 .marque { display: flex; align-items: center; gap: 10px; color: #fff; font-weight: 700; text-decoration: none; }
 .marque img { border-radius: 8px; }
-#navigation { display: flex; gap: 8px; }
-#navigation a { min-width: 40px; padding: 4px 10px; border: 2px solid #4a8af0; border-radius: 10px; color: #fff; text-align: center; text-decoration: none; font-size: 16px; }
-#navigation a.fini { background: var(--sol); border-color: #50c878; }
-#navigation a[aria-current] { background: var(--sortie); border-color: var(--sortie); color: #2a1a00; font-weight: 700; }
+#navigation { display: flex; align-items: center; gap: 14px; color: #fff; font-size: 16px; }
+#navigation a { padding: 4px 12px; border: 2px solid #4a8af0; border-radius: 10px; color: #fff; text-decoration: none; }
+#navigation a:hover { background: #16469f; }
 
 main { max-width: 1040px; margin: 0 auto; padding: 40px 24px 90px; }
 h1 { margin: 0 0 12px; font-size: 42px; line-height: 1.15; text-wrap: balance; }
@@ -52,7 +51,7 @@ button, a.principal, a.discret { display: inline-block; padding: 9px 18px; borde
 .metiers dd { margin: 0; }
 pre.exemple { max-width: 100%; margin: 0 0 16px; padding: 14px 18px; border-radius: 12px; background: var(--code); color: #e8eefa; font: 16px/1.6 var(--mono); overflow-x: auto; }
 .c-com { color: #93a5c0; } .c-txt { color: #8fe3ae; } .c-mot { color: #8dbbff; } .c-nb { color: #ffd98a; }
-.essai { margin: 18px 0 30px; }
+.essai { margin: 18px 0 30px; background: var(--fond); }
 .exercice { margin: 34px 0; padding: 24px; border: 2px solid var(--trait); border-radius: 18px; background: var(--carte); }
 .exercice.reussi { border-color: var(--sol); }
 .exercice.reussi h3::after { content: " ✓"; color: var(--sol); }
@@ -70,6 +69,8 @@ pre.exemple { max-width: 100%; margin: 0 0 16px; padding: 14px 18px; border-radi
 
 /* Éditeur et résultat */
 .atelier { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; margin: 14px 0; }
+.atelier.canvas { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.essai, .atelier, .gauche { background: inherit; }
 .gauche { min-width: 0; }
 .editeur { display: flex; border-radius: 12px; background: var(--code); font: 16px/1.6 var(--mono); overflow: hidden; }
 .editeur:focus-within { box-shadow: 0 0 0 3px var(--mur); }
@@ -81,15 +82,19 @@ pre.exemple { max-width: 100%; margin: 0 0 16px; padding: 14px 18px; border-radi
 .saisie pre { position: absolute; inset: 0; color: #e8eefa; overflow: hidden; pointer-events: none; }
 .saisie textarea { position: relative; background: transparent; color: transparent; caret-color: #fff; resize: none; outline: none; box-shadow: none; overflow: auto hidden; }
 .saisie textarea::selection { background: rgba(127,180,255,0.35); }
-.boutons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
-.resultat { min-height: 110px; padding: 14px 16px; border: 2px solid var(--trait); border-radius: 12px; background: #fff; font: 16px/1.6 var(--mono); overflow: auto; max-height: 420px; }
+.boutons { position: sticky; bottom: 0; padding: 10px 0; background: inherit; display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+.resultat { min-height: 110px; padding: 14px 16px; border: 2px solid var(--trait); border-radius: 12px; background: #fff; font: 16px/1.6 var(--mono); overflow: auto; max-height: 480px; }
+.droite { min-width: 0; align-self: start; position: sticky; top: 72px; }
+.resultat canvas { display: block; width: 100%; height: auto; border: 1px solid var(--trait); border-radius: 6px; background: #fff; }
+.droite:has(iframe) { align-self: stretch; display: flex; flex-direction: column; }
+.droite:has(iframe) .resultat { flex: 1; }
 .resultat:has(iframe) { padding: 0; }
 .resultat iframe { display: block; width: 100%; height: 100%; min-height: 220px; border: 0; }
 .ligne-console { white-space: pre-wrap; overflow-wrap: anywhere; }
 .resultat p { font-family: system-ui, sans-serif; margin: 0; }
 .vide { color: var(--doux); }
 .erreur { margin-top: 6px; padding: 10px 12px; border-radius: 8px; background: var(--rate-clair); color: var(--rate); }
-.verdict { max-width: none; padding: 10px 16px; border-radius: 10px; font-weight: 600; }
+.verdict { max-width: none; margin: 12px 0 0; padding: 10px 16px; border-radius: 10px; font-weight: 600; }
 .verdict.bon { background: var(--sol-clair); color: #115a30; }
 .verdict.rate { background: #fff4cc; color: #5a4100; }
 .indice { margin: 0 0 8px; }
@@ -104,4 +109,4 @@ pre.exemple { max-width: 100%; margin: 0 0 16px; padding: 14px 18px; border-radi
 .choix.rate { border-color: #e2a79c; background: var(--rate-clair); color: var(--rate); }
 #avancement { margin-top: 48px; padding-top: 24px; border-top: 2px solid var(--trait); }
 
-@media (max-width: 760px) { .atelier, .partie { grid-template-columns: minmax(0, 1fr); } h1 { font-size: 33px; } main { padding-top: 26px; } }
+@media (max-width: 760px) { .atelier, .atelier.canvas, .partie { grid-template-columns: minmax(0, 1fr); } h1 { font-size: 33px; } main { padding-top: 26px; } }

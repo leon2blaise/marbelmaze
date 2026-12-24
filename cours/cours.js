@@ -67,6 +67,45 @@ const Cours = (() => {
              remettre: () => { zone.value = depart; ecrire(`code.${id}`, depart); rafraichir(); } };
   }
 
+  const FELICITATIONS = ["Bravo Iz !", "Réussi !", "Exactement, Iz !", "Parfait, continuez comme ça.", "C'est juste, bien joué Iz !"];
+  let nbReussites = 0;
+  const felicitation = () => FELICITATIONS[nbReussites++ % FELICITATIONS.length];
+
+  // Programme avec canvas : un seul tourne à la fois dans la page.
+  let partie = null;
+  function arreterPartie() { partie?.arreter(); partie = null; }
+  function lancerCanvas(code, resultat, surErreur) {
+    arreterPartie();
+    const canvas = element("canvas", { tabIndex: 0, ariaLabel: "Résultat dessiné par votre programme" }), sortie = element("div");
+    const clavier = /key(down|up)/.test(code);
+    resultat.replaceChildren(canvas, element("p", { className: "vide" }, clavier ? "Cliquez sur le dessin, puis utilisez le clavier." : ""), sortie);
+    const actuelle = partie = Moteur.jouer(code, canvas, {
+      surLigne: s => sortie.append(element("div", { className: "ligne-console" }, s)),
+      surErreur: e => { sortie.append(boiteErreur(e)); surErreur(e); },
+    });
+    for (const type of ["keydown", "keyup"]) canvas.addEventListener(type, e => {
+      if (e.key === "Tab" || e.ctrlKey || e.metaKey) return;
+      if (e.key.startsWith("Arrow") || e.key === " ") e.preventDefault();
+      if (!e.repeat) actuelle.touche(type, e.key);
+    });
+    // On quitte le dessin : les touches encore enfoncées sont relâchées.
+    canvas.addEventListener("blur", () => { for (const k of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]) actuelle.touche("keyup", k); });
+    if (clavier) canvas.focus({ preventScroll: true });
+  }
+
+  // Aperçu d'un niveau écrit au format du vrai jeu, lu par le vrai lireNiveau().
+  function apercuNiveau(niveau) {
+    const n = lireNiveau(niveau), e = Math.min(60, 560 / n.colonnes), m = 8;
+    const canvas = element("canvas", { width: n.colonnes * e + 2 * m, height: n.lignes * e + 2 * m, ariaLabel: "Aperçu du niveau" }), k = canvas.getContext("2d");
+    k.fillStyle = "#50c878"; k.fillRect(0, 0, canvas.width, canvas.height); k.translate(m, m);
+    const rond = (p, r, couleur) => { k.fillStyle = couleur; k.beginPath(); k.arc(p.x * e, p.y * e, r * e, 0, 2 * Math.PI); k.fill(); };
+    for (const p of n.pieges) rond(p, 0.22, "#b3261e");
+    if (n.arrivee) rond(n.arrivee, 0.3, "#ffd23f");
+    rond(n.depart, 0.17, "#f4f6f8");
+    k.fillStyle = "#1f5fd1"; for (const w of n.murs) k.fillRect(w.x * e, w.y * e, w.l * e, w.h * e);
+    return canvas;
+  }
+
   // Éditeur + résultat, pour les essais libres comme pour les exercices.
   function atelier(etape, apres) {
     const { langage } = etape, exercice = etape.type === "exercice";
@@ -81,12 +120,17 @@ const Cours = (() => {
       enCours = true;
       const code = ed.zone.value;
       const c = exercice ? await Moteur.corriger(etape, code) : { resultat: langage === "js" ? await Moteur.executer(code) : null };
+      if (langage === "canvas") lancerCanvas(code, resultat, e => ed.rafraichir(e.ligne));
+      else arreterPartie();
       if (langage === "html") {
         // Page de l'élève : isolée du cours (« sandbox »).
-        const cadre = element("iframe", { title: "Ta page", srcdoc: `<!DOCTYPE html><meta charset="utf-8"><style>body{font-family:system-ui;margin:16px}</style>${code}` });
+        const cadre = element("iframe", { title: "Votre page", srcdoc: `<!DOCTYPE html><meta charset="utf-8"><style>body{font-family:system-ui;margin:16px}</style>${code}` });
         cadre.setAttribute("sandbox", "allow-scripts");
         resultat.replaceChildren(cadre);
-      } else afficherConsole(resultat, c.resultat);
+      } else if (langage !== "canvas") {
+        afficherConsole(resultat, c.resultat);
+        if (etape.apercu) try { resultat.replaceChildren(apercuNiveau(c.resultat.valeurs.niveau)); } catch { /* plan pas encore lisible : le conseil l'explique */ }
+      }
       ed.rafraichir(c.resultat?.erreur?.ligne);
       apres?.(c);
       enCours = false;
@@ -94,14 +138,15 @@ const Cours = (() => {
     bouton.addEventListener("click", lancer);
     ed.zone.addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); lancer(); } });
     const reprendre = element("button", { className: "discret" }, "Recommencer");
-    reprendre.addEventListener("click", () => { if (confirm("Remettre le code de départ ? Ton code sera effacé.")) ed.remettre(); });
-    const boutons = element("div", { className: "boutons" }, bouton, reprendre);
-    return { boite: element("div", { className: "atelier" }, element("div", { className: "gauche" }, ed.boite, boutons), resultat), boutons };
+    reprendre.addEventListener("click", () => { if (confirm("Remettre le code de départ ? Votre code sera effacé.")) ed.remettre(); });
+    const boutons = element("div", { className: "boutons" }, bouton, reprendre), droite = element("div", { className: "droite" }, resultat);
+    return { boite: element("div", { className: `atelier ${langage}` }, element("div", { className: "gauche" }, ed.boite, boutons), droite), boutons, droite };
   }
 
+  const boiteErreur = e => element("div", { className: "erreur" }, element("strong", {}, e.ligne ? `Erreur ligne ${e.ligne}` : "Arrêté"), element("p", {}, e.message));
   function afficherConsole(boite, { sortie, erreur }) {
     boite.replaceChildren(...sortie.map(s => element("div", { className: "ligne-console" }, s)));
-    if (erreur) boite.append(element("div", { className: "erreur" }, element("strong", {}, erreur.ligne ? `Erreur ligne ${erreur.ligne}` : "Arrêté"), element("p", {}, erreur.message)));
+    if (erreur) boite.append(boiteErreur(erreur));
     else if (!sortie.length) boite.append(element("p", { className: "vide" }, "Le programme a tourné, mais il n'a rien affiché."));
   }
 
@@ -123,7 +168,7 @@ const Cours = (() => {
       const at = atelier(e, c => {
         verdict.hidden = false;
         verdict.className = `verdict ${c.reussi ? "bon" : "rate"}`;
-        verdict.textContent = c.reussi ? "Réussi !" : c.message || "Il y a une erreur dans le code. Lis le message, corrige, puis relance.";
+        verdict.textContent = c.reussi ? felicitation() : c.message || "Il y a une erreur dans le code. Lisez le message, corrigez, puis relancez.";
         if (c.reussi) { bloc.classList.add("reussi"); marquerFait(e.id, n); }
       });
       // Les indices arrivent un par un ; la solution seulement après le dernier.
@@ -135,8 +180,9 @@ const Cours = (() => {
         if (++vus === e.indices.length) bouton.textContent = "Voir la solution";
       });
       at.boutons.append(bouton);
+      at.droite.append(verdict);      // à côté du code : visible même quand le programme est long
       bloc.classList.toggle("reussi", faits().has(e.id));
-      bloc.append(element("h3", {}, `Exercice ${rang} : ${e.titre}`), blocHtml(e.consigne), at.boite, verdict, aides);
+      bloc.append(element("h3", {}, `Exercice ${rang} : ${e.titre}`), blocHtml(e.consigne), at.boite, aides);
       return bloc;
     },
 
@@ -148,7 +194,7 @@ const Cours = (() => {
     },
 
     quiz(e, n) {
-      const bloc = element("section", { className: "quiz" }, element("h2", {}, "Vérifie que tu as compris"));
+      const bloc = element("section", { className: "quiz" }, element("h2", {}, "Vérifiez que vous avez compris"));
       const justes = new Set();
       e.questions.forEach((q, i) => {
         const retour = element("p", { className: "retour", hidden: true });
@@ -159,7 +205,7 @@ const Cours = (() => {
             const bon = k === q.bonne;
             b.classList.add(bon ? "bon" : "rate");
             retour.hidden = false;
-            retour.textContent = bon ? `Oui ! ${q.explication}` : "Pas tout à fait. Essaie une autre réponse.";
+            retour.textContent = bon ? `Oui ! ${q.explication}` : "Pas tout à fait. Essayez une autre réponse.";
             if (!bon) { b.disabled = true; return; }
             for (const c of choix) c.disabled = true;
             justes.add(i);
@@ -174,12 +220,11 @@ const Cours = (() => {
   };
 
   // ---------- Pages ----------
-  function afficherNavigation(actuel) {
-    navigation.replaceChildren(...numeros().map(n => {
-      const lien = element("a", { href: `#${n}`, className: termine(n) ? "fini" : "", title: titres[n - 1] }, termine(n) ? `${n} ✓` : String(n));
-      if (n === actuel) lien.setAttribute("aria-current", "page");
-      return lien;
-    }));
+  function afficherNavigation(n) {
+    if (!CHAPITRES[n]) { navigation.replaceChildren(); return; }
+    const lien = (k, texte) => element("a", { href: `#${k}`, title: titres[k - 1] }, texte);
+    navigation.replaceChildren(...(CHAPITRES[n - 1] ? [lien(n - 1, "← Précédent")] : []),
+      element("span", {}, `Chapitre ${n} sur ${titres.length}${termine(n) ? " ✓" : ""}`), ...(CHAPITRES[n + 1] ? [lien(n + 1, "Suivant →")] : []));
   }
 
   function afficherSommaire() {
@@ -187,10 +232,10 @@ const Cours = (() => {
     const prochain = numeros().find(n => !termine(n));
     const commence = faits().size > 0;
     page.className = "sommaire";
-    page.replaceChildren(element("h1", {}, "Comprends le code de ton jeu"),
-      element("p", { className: "chapeau" }, "Tu pars de zéro et tu construis, chapitre après chapitre, ton propre petit Marble Maze. À la fin, tu sauras lire le vrai code et y ajouter un niveau."));
+    page.replaceChildren(element("h1", {}, "Iz, comprenez le code de votre jeu"),
+      element("p", { className: "chapeau" }, "Vous partez de zéro et vous construisez, chapitre après chapitre, votre propre petit Marble Maze. À la fin, vous saurez lire le vrai code et y ajouter un niveau."));
     if (prochain) page.append(element("a", { className: "principal", href: `#${prochain}` }, commence ? `Continuer : chapitre ${prochain}` : "Commencer le chapitre 1"));
-    else page.append(element("p", { className: "bravo" }, "Tu as terminé tous les chapitres disponibles. La suite arrive !"));
+    else page.append(element("p", { className: "bravo" }, "Félicitations Iz, vous avez terminé tout le cours !"));
     let n = 0;
     for (const partie of PROGRAMME) {
       const liste = element("ol", { start: n + 1 });
@@ -208,7 +253,7 @@ const Cours = (() => {
     const zone = document.getElementById("avancement");
     if (!zone) return;
     const a = avancement(n), reste = a.total - a.fait;
-    zone.replaceChildren(element("p", {}, reste ? `Il te reste ${reste} étape${reste > 1 ? "s" : ""} à valider dans ce chapitre (exercices et quiz).` : "Chapitre terminé, bravo !"));
+    zone.replaceChildren(element("p", {}, reste ? `Il vous reste ${reste} étape${reste > 1 ? "s" : ""} à valider dans ce chapitre (exercices et quiz).` : "Chapitre terminé, bravo Iz !"));
     if (CHAPITRES[n + 1]) zone.append(element("a", { className: reste ? "discret" : "principal", href: `#${n + 1}` }, `Chapitre suivant : ${titres[n]}`));
     else zone.append(element("a", { className: "discret", href: "#" }, "Retour au sommaire"));
   }
@@ -225,6 +270,7 @@ const Cours = (() => {
   }
 
   function afficher() {
+    arreterPartie();
     const n = Number(location.hash.slice(1));
     afficherNavigation(n);
     if (CHAPITRES[n]) afficherChapitre(n); else afficherSommaire();
