@@ -125,13 +125,19 @@ async function partie1() {
   verifier(document.querySelectorAll(".carte-niveau").length === 5, "le menu montre une carte par niveau de la partie");
   verifier(document.querySelectorAll(".carte-niveau.verrouille").length === 3, "niveaux 3, 4 et 5 verrouillés (niveaux 2, 3 et 4 jamais terminés)");
   document.getElementById("retourParties").click();
-  verifier(document.querySelectorAll(".carte-partie").length === 2 && document.querySelectorAll(".carte-niveau").length === 1 && document.querySelector(".carte-niveau").textContent.includes("Tutoriel") && document.getElementById("cartes").textContent.includes("Première partie"), "l'accueil montre le tutoriel à part, à côté du dossier « Première partie »");
-  verifier(document.querySelectorAll(".carte-accueil canvas").length === 3 && !document.getElementById("cartes").textContent.includes("📁"), "à l'accueil : une bille de couleur par carte, plus de dossiers ni de labyrinthes");
+  verifier(document.querySelectorAll(".carte-partie").length === 3 && document.querySelectorAll(".carte-niveau").length === 1 && document.querySelector(".carte-niveau").textContent.includes("Tutoriel") && document.getElementById("cartes").textContent.includes("Première partie"), "l'accueil montre le tutoriel à part, à côté du dossier « Première partie »");
+  verifier(document.querySelectorAll(".carte-accueil canvas").length === 4 && !document.getElementById("cartes").textContent.includes("📁"), "à l'accueil : une bille de couleur par carte, plus de dossiers ni de labyrinthes");
   document.querySelector(".carte-partie").click();
   verifier(document.querySelectorAll(".carte-niveau").length === 5 && !document.getElementById("cartes").textContent.includes("Tutoriel"), "ouvrir le dossier montre les 5 niveaux, sans le tutoriel");
   document.getElementById("boutonHof").click();
   verifier(document.getElementById("tablesHof").textContent.includes("TESTS"), "le hall of fame affiche le score");
-  document.getElementById("fermerHof").click();
+  // Seulement le top 3, même si la tablette a gardé une ancienne liste de 10 noms
+  const cleHof = Object.keys(localStorage).find(k => k.startsWith("marblemaze.hof.") && localStorage.getItem(k).includes("TESTS")), avantHof = localStorage.getItem(cleHof);
+  localStorage.setItem(cleHof, JSON.stringify(Array.from({ length: 10 }, (_, i) => ({ nom: "NOM" + i, score: 1000 - i, temps: 9, date: i }))));
+  document.getElementById("boutonHof").click();
+  const texteHof = document.getElementById("tablesHof").textContent;
+  verifier(T.lireHof(1).length === 3 && texteHof.includes("NOM2") && !texteHof.includes("NOM3"), "le hall of fame ne montre que le top 3");
+  localStorage.setItem(cleHof, avantHof); document.getElementById("fermerHof").click();
   document.querySelectorAll(".carte-niveau")[0].click();
   verifier(T.principal().numero === 1 && T.lire().etat === "pret" && document.getElementById("menu").hidden, "toucher une carte lance ce niveau");
 
@@ -520,6 +526,94 @@ async function partie2() {
   for (let i = 0; i < 400 && T.lire().etat === "enCours"; i++) { if (T.lire().billes) T.placer(1.5, 1.5); await attendre(100); }
   verifier(T.lire().etat === "perdu" && document.getElementById("record").textContent.includes("lave"), "bille immobile : la lave l'engloutit, game over");
 
+  // Troisième partie : le monde des cubes et ses zombies
+  T.jouer(8);
+  const W = T.principal(), Z = () => T.zombies(), coinDe = f => [Math.floor(f.x), Math.floor(f.y)].join();
+  verifier(W.theme === "cubes" && Z().length === 3 && document.getElementById("niveau").textContent.startsWith("Partie 3 · Niveau 1"), "partie 3, niveau 1 : le monde des cubes, 3 zombies");
+  const cases3 = Z().flatMap(f => [...f.coin.keys()]);
+  verifier(new Set(cases3).size === cases3.length && Z().every(f => f.coin.size >= 3), `chaque zombie a son coin à lui (${Z().map(f => f.coin.size).join(", ")} cases)`);
+  T.placer(W.depart.x + 0.2, W.depart.y); await attendre(100);
+  let sortis = 0, dansMurZ = 0; const vues = Z().map(() => new Set());
+  for (let i = 0; i < 600; i++) {
+    T.placer(W.depart.x, W.depart.y); await attendre(100);
+    Z().forEach((f, n) => { vues[n].add(coinDe(f)); if (!f.coin.has(coinDe(f))) sortis++; if (W.murs.some(m => f.x > m.x && f.x < m.x + m.l && f.y > m.y && f.y < m.y + m.h)) dansMurZ++; });
+  }
+  verifier(sortis === 0 && dansMurZ === 0 && vues.every((v, n) => v.size === Z()[n].coin.size), "en une minute, ils visitent tout leur coin, sans en sortir ni traverser un mur");
+  avant = T.lire().chutes;
+  await poser(Z()[0]);
+  verifier(T.lire().chutes === avant + 1 && Math.hypot(T.lire().x - W.depart.x, T.lire().y - W.depart.y) < 0.3, "un zombie attrape la bille : retour au départ");
+  // On les croise en longeant l'autre mur
+  let f1 = Z()[1];
+  for (let i = 0; i < 400 && !(f1.avance > 0.4 && f1.avance < 0.5); i++) { T.placer(W.depart.x, W.depart.y); await attendre(17); }
+  const vx = f1.vers[0] - f1.de[0], vy = f1.vers[1] - f1.de[1];
+  T.placer(f1.de[0] + 0.5 + vx * f1.avance + vy * 0.22, f1.de[1] + 0.5 + vy * f1.avance - vx * 0.22); await attendre(17);
+  verifier(T.lire().chutes === avant + 1, "en longeant le mur d'en face, on croise un zombie sans se faire attraper");
+  T.placer(W.depart.x, W.depart.y);
+  await poser(W.pieges[0]);
+  verifier(T.lire().chutes === avant + 2, "trou de lave : retour au départ");
+  await poser(W.roses[0]);
+  verifier(!T.lire().principal && T.lire().zone === "Bouchons", "trou rose carré : on entre dans la salle bonus");
+  T.placer(T.zone().bonus.x, T.zone().bonus.y); await attendre(100); await poser(T.zone().arrivee);
+  verifier(T.lire().principal && T.lire().reserve.bouchons === 1, "le bonus est mis en réserve");
+  await poser(W.arrivee);
+  verifier(T.lire().etat === "gagne", "l'eau est l'arrivée");
+
+  // Partie 3, niveau 2 : le circuit, les karts et le Croque-Pneus
+  verifier(document.getElementById("suivant").textContent === "Partie 3 · Niveau 2" && T.debloque(9), "ensuite vient le grand circuit");
+  T.jouer(9);
+  const X = T.principal(), G9 = () => T.glouton(), auDepart = () => Math.hypot(T.lire().x - X.depart.x, T.lire().y - X.depart.y) < 0.3;
+  verifier(X.theme === "circuit" && T.karts().length === 4 && G9().phase === "dort", "partie 3, niveau 2 : 4 karts, le Croque-Pneus dort");
+  T.placer(X.depart.x + 0.2, X.depart.y); await attendre(100);
+  // Une bille immobile finit par être attrapée ; pendant ce temps, on surveille les murs
+  let dansMurX = 0, attrape = 0; const dansUnMur = f => X.murs.some(m => f.x > m.x && f.x < m.x + m.l && f.y > m.y && f.y < m.y + m.h);
+  for (let i = 0; i < 1200 && !attrape; i++) { if (T.lire().billes) T.placer(X.depart.x, X.depart.y); await attendre(33); if (dansUnMur(G9())) dansMurX++; if (T.lire().chutes) attrape = i; }
+  verifier(attrape > 0 && dansMurX === 0, `il rejoint une bille immobile sans traverser les murs (${(attrape * 0.033).toFixed(0)} s)`);
+  await attendre(900);
+  verifier(T.lire().etat === "enCours" && auDepart() && G9().phase === "dort", "bille avalée : retour au départ, et il rentre dormir");
+  // Karts : ils vont partout, et bousculent la bille sans la faire tomber ni la pousser dans un mur
+  const vuesK = new Set(); let chocs = 0, enferme = 0, chutesK = 0;
+  for (let i = 0; i < 900; i++) {
+    const f = T.karts()[i % 4]; G9().attente = 4;                          // le Croque-Pneus reste couché pour cet essai
+    // Loin des stands et de l'arrivée : un kart peut y pousser la bille, et c'est voulu
+    const trouProche = p => [...X.roses, X.arrivee].some(r => Math.hypot(p.x - r.x, p.y - r.y) < 1.2);
+    const devant = { x: f.vers[0] + 0.5, y: f.vers[1] + 0.5 };
+    if (trouProche(T.lire())) T.placer(X.depart.x, X.depart.y);
+    if (i % 15 === 0 && !trouProche(devant)) T.placer(devant.x, devant.y);
+    if (T.lire().billes !== 1 || T.lire().etat !== "enCours") break;
+    const avantC = T.lire().chutes; await attendre(33); chutesK += T.lire().chutes - avantC;
+    const b = T.lire(); if (dansUnMur(b) || b.x < 0 || b.y < 0 || b.x > X.colonnes || b.y > X.lignes) enferme++;
+    T.karts().forEach(k => { vuesK.add([Math.floor(k.x), Math.floor(k.y)].join()); if (dansUnMur(k)) enferme++; });
+    if (T.karts().some(k => k.choc > 0 && k.cx)) chocs = T.karts().filter(k => k.choc > 0).length;
+  }
+  verifier(chocs > 0 && chutesK === 0 && enferme === 0 && vuesK.size > 40, `les karts roulent partout (${vuesK.size} cases vues) et bousculent la bille, sans la faire tomber`);
+  // Une bille qui suit le plus court chemin à 1 case par seconde échappe au Croque-Pneus
+  T.jouer(9); T.placer(X.depart.x + 0.2, X.depart.y); await attendre(50);
+  const plusCourt = (() => {
+    const p = X.plan, but = [Math.floor(X.arrivee.x), Math.floor(X.arrivee.y)].join(), avantCase = { "0,0": null }, file = [[0, 0]];
+    for (const [c, l] of file) for (const [i, j, libre] of [[1, 0, p[2 * l + 1][3 * (c + 1)] !== "|"], [-1, 0, p[2 * l + 1][3 * c] !== "|"], [0, 1, p[2 * l + 2][3 * c + 1] !== "-"], [0, -1, p[2 * l][3 * c + 1] !== "-"]]) {
+      const k = `${c + i},${l + j}`; if (libre && !(k in avantCase)) { avantCase[k] = `${c},${l}`; file.push([c + i, l + j]); }
+    }
+    const r = []; for (let k = but; k; k = avantCase[k]) r.unshift(k.split(",").map(Number)); return r;
+  })();
+  let bx = X.depart.x, by = X.depart.y;
+  for (const [c, l] of plusCourt.slice(1)) { for (let i = 0; i < 60 && T.lire().etat === "enCours" && T.lire().billes; i++) { bx += Math.max(-1 / 60, Math.min(1 / 60, c + 0.5 - bx)); by += Math.max(-1 / 60, Math.min(1 / 60, l + 0.5 - by)); T.placer(bx, by); await attendre(17); if (!T.lire().billes) break; } }
+  await attendre(900);
+  verifier(T.lire().etat === "gagne" && T.lire().chutes === 0, `à 1 case par seconde, on gagne sans se faire attraper (${plusCourt.length - 1} cases)`);
+  // La fente barre toute la largeur, mais le damier devant ne fait pas tomber
+  T.jouer(9); T.placer(X.depart.x + 0.2, X.depart.y); await attendre(50);
+  const [ec, el] = plusCourt.at(-2), sxA = Math.floor(X.arrivee.x) - ec, syA = Math.floor(X.arrivee.y) - el;
+  T.placer(X.arrivee.x - sxA * 0.3, X.arrivee.y - syA * 0.3); await attendre(50);
+  verifier(T.lire().billes === 1 && T.lire().etat === "enCours", "sur le damier, on ne tombe pas encore");
+  T.placer(X.arrivee.x + sxA * 0.1 + syA * 0.22, X.arrivee.y + syA * 0.1 + sxA * 0.22); await attendre(900);
+  verifier(T.lire().etat === "gagne", "même en longeant le bord, on tombe dans la fente d'arrivée");
+  // Invincible : le Croque-Pneus est renvoyé chez lui
+  T.jouer(9); T.placer(X.depart.x + 0.2, X.depart.y); await attendre(50);
+  await poser(X.roses[0]);
+  verifier(T.lire().zone === "Invincibilité", "stand de réparation : on entre dans la salle bonus");
+  T.placer(T.zone().bonus.x, T.zone().bonus.y); await attendre(100); await poser(T.zone().arrivee);
+  G9().phase = "chasse"; G9().x = 0.5; G9().y = 0.5; T.placer(0.5, 0.5); await attendre(50);
+  verifier(T.lire().invincible && T.lire().chutes === 0 && G9().phase === "dort", "invincible : on renvoie le Croque-Pneus dans son repaire");
+
   // Bouton « Reverrouiller » : deux touches, tout se referme, mais records et hall of fame restent
   T.montrerMenu();
   const verrou = document.getElementById("reverrouiller"), recordUsine = localStorage.getItem("marblemaze.record.p2-1");
@@ -527,7 +621,7 @@ async function partie2() {
   verrou.click();
   verifier(T.debloque(7) && verrou.textContent.includes("Sûr"), "une première touche demande seulement confirmation");
   verrou.click();
-  verifier([2, 3, 4, 5, 7].every(n => !T.debloque(n)) && [0, 1, 6].every(n => T.debloque(n)), "une deuxième touche reverrouille tout, sauf le début de chaque partie");
+  verifier([2, 3, 4, 5, 7].every(n => !T.debloque(n)) && [0, 1, 6, 8].every(n => T.debloque(n)), "une deuxième touche reverrouille tout, sauf le début de chaque partie");
   verifier(document.getElementById("cartes").textContent.includes("0/5") && document.getElementById("cartes").textContent.includes("0/2"), "l'avancement revient à zéro");
   verifier(localStorage.getItem("marblemaze.record.p2-1") === recordUsine && recordUsine !== null, "les records restent");
   T.jouer(6); T.placer(T.principal().depart.x + 0.2, T.principal().depart.y); await attendre(100); await poser(T.principal().arrivee);

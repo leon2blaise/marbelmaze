@@ -23,9 +23,9 @@ CHAPITRES[19] = {
         <ol><li>le <code>rayon</code> de la bille, dans <code>physique.js</code> ;</li><li>la taille du hall of fame, dans <code>jeu.js</code> ;</li><li>la durée de l'invincibilité, dans <code>jeu.js</code> ;</li><li>la <code>MARGE</code> autour du labyrinthe, en cases, dans <code>jeu.js</code>.</li></ol>`,
       depart: `const rayonBille = 0;\nconst tailleHof = 0;\nconst dureeInvincible = 0;\nconst margeCadre = 0;\n`,
       indices: ["Les réglages de la bille sont tout en haut de physique.js, dans REGLAGES.", "Dans jeu.js, cherchez TAILLE_HOF, puis DUREE_INVINCIBLE.", "Cherchez « const MARGE »."],
-      solution: `const rayonBille = 0.17;\nconst tailleHof = 10;\nconst dureeInvincible = 12;\nconst margeCadre = 0.35;\n`,
+      solution: `const rayonBille = 0.17;\nconst tailleHof = 3;\nconst dureeInvincible = 12;\nconst margeCadre = 0.35;\n`,
       verifier: ({ valeurs: v }) => {
-        for (const [nom, bon, quoi] of [["rayonBille", 0.17, "le rayon de la bille"], ["tailleHof", 10, "la taille du hall of fame"], ["dureeInvincible", 12, "la durée de l'invincibilité"], ["margeCadre", 0.35, "la marge"]])
+        for (const [nom, bon, quoi] of [["rayonBille", 0.17, "le rayon de la bille"], ["tailleHof", 3, "la taille du hall of fame"], ["dureeInvincible", 12, "la durée de l'invincibilité"], ["margeCadre", 0.35, "la marge"]])
           if (v[nom] !== bon) return `Il reste à trouver ${quoi} (${nom}).`;
         return null;
       } },
@@ -53,7 +53,7 @@ CHAPITRES[19] = {
         return plus.sortie.at(-1) === "7" ? null : "Après 5 ajouts de plus, lire() devrait donner 7.";
       } },
     { type: "jeu", html: `<p>La porte de sortie de deux modules, et la toute première ligne exécutée :</p>`,
-      extraits: [{ fichier: "physique.js", langage: "js", code: `return { REGLAGES, creerBille, avancer, dansLeTrou, entreBilles };` }, { fichier: "jeu.js", langage: "js", code: `const TAILLE_HOF = 10;\nconst MARGE = 0.35;\nreturn { demarrer, pourTests };` }, { fichier: "index.html", langage: "html", code: `<script>Jeu.demarrer();</script>` }],
+      extraits: [{ fichier: "physique.js", langage: "js", code: `return { REGLAGES, creerBille, avancer, dansLeTrou, entreBilles };` }, { fichier: "jeu.js", langage: "js", code: `const TAILLE_HOF = 3;\nconst MARGE = 0.35;\nreturn { demarrer, pourTests };` }, { fichier: "index.html", langage: "html", code: `<script>Jeu.demarrer();</script>` }],
       suite: `<p>Remarquez <code>pourTests</code> : une petite porte réservée aux tests automatiques, qui peuvent ainsi poser la bille où ils veulent. On en parle au chapitre 23.</p>` },
     { type: "quiz", questions: [
       { question: "La bille rebondit trop. Quel fichier ouvrir ?", choix: ["niveaux.js", "physique.js", "index.html"], bonne: 1, explication: "Le réglage « rebond » est dans REGLAGES." },

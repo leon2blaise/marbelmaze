@@ -43,6 +43,14 @@ const Jeu = (() => {
       bloc: ["#8c99a6", "#c3ced8", "#a5b2be", "#5b6671", "#717e8a"], ombreMur: "rgba(0,0,0,0.4)",
       ombreBille: "0,0,0", arrivee: ["#ffd23f", "#3a2a00"], depart: "rgba(255,255,255,0.5)",
     },
+    cubes: {
+      sol: ["#9a7c48", "#8a6d3d"], cadre: "#2b1d10", cubes: true, bloc: [], ombreMur: "rgba(20,12,4,0.38)",
+      ombreBille: "20,12,4", arrivee: ["#3f76e4", "#1c3f94"], depart: "rgba(255,255,255,0.6)",
+    },
+    circuit: {
+      sol: ["#565a63", "#484b54"], cadre: "#1f5a35", circuit: true, bloc: [], ombreMur: "rgba(0,0,0,0.4)",
+      ombreBille: "0,0,0", arrivee: ["#fff", "#222"], depart: "rgba(255,255,255,0.7)",
+    },
     fonderie: {
       sol: ["#4a4442", "#322c2b"], cadre: "#120d0b", plaques: true, bordDanger: true,
       bloc: ["#6f7780", "#a3acb5", "#868f98", "#444a51", "#575e66"], ombreMur: "rgba(0,0,0,0.5)",
@@ -84,6 +92,15 @@ const Jeu = (() => {
   };
   // Petites araignées : elles se promènent en gardant leur droite ; on les croise en longeant le mur d'en face.
   const PETITE = { premiere: 4, ecart: 5, fissure: 1.3, vitesse: 0.8, decalage: 0.18, prise: 0.28 };
+
+  // Zombies : « portee » = distance maximale à leur case de départ ; « cases » = taille maximale de leur coin.
+  // Ils marchent en gardant leur droite : on peut les croiser en longeant l'autre mur.
+  const ZOMBIE = { portee: 3, cases: 6, vitesse: 0.6, decalage: 0.18, prise: 0.29 };
+
+  // Circuit. Karts : ils roulent partout et bousculent la bille (« elan » : vitesse minimale à laquelle elle repart).
+  const KART = { vitesse: 1.35, decalage: 0.17, rayon: 0.2, elan: 2.4 };
+  // Croque-Pneus : il sort « attente » secondes après le départ, et accélère quand la bille est loin.
+  const GLOUTON = { attente: 4, vitesse: 0.65, parCase: 0.05, maxi: 1.4, prise: 0.36, rayon: 0.3 };
 
   // Usine (secondes) : un mur de flammes est éteint, crache des étincelles (alerte), puis brûle.
   const FLAMME = { eteinte: 2.6, alerte: 0.9, allumee: 1.7 };
@@ -298,6 +315,7 @@ const Jeu = (() => {
   let billes = [], billesEnAttente = [];   // en attente : billes du niveau pendant une salle bonus
   let etat;           // menu | pret → enCours → gagne
   let debut, finTemps, chutes, arrivees, perdues;
+  let zombies = [], karts = [], glouton = null;
   let combat = null;                   // boss de la deuxième partie : la lave et le bras (voir fonderie.js)
   let araignee = null, petites = [], nids = [], reveilBoss = null;   // niveau du boss
   let ouvertureDepuis = null;         // début de l'animation d'ouverture de la sortie
@@ -310,14 +328,14 @@ const Jeu = (() => {
 
   // ---------- Progression, records, points, hall of fame ----------
   const POINTS = { parBille: 1000, parSeconde: 20, parChute: 100 };
-  const TAILLE_HOF = 10;
+  const TAILLE_HOF = 3;
   function lire(cle, defaut) { try { const v = localStorage.getItem(cle); return v === null ? defaut : JSON.parse(v); } catch { return defaut; } }
   function ecrire(cle, valeur) { try { localStorage.setItem(cle, JSON.stringify(valeur)); } catch { /* sans mémoire */ } }
   const memoire = n => NIVEAUX[n].memoire ?? n;       // nom d'un niveau dans la mémoire de la tablette
   function lireRecord(n) { const v = lire(`marblemaze.record.${memoire(n)}`, null); return typeof v === "number" ? v : null; }
   function ecrireRecord(n, t) { ecrire(`marblemaze.record.${memoire(n)}`, t); }
   function lireMeilleur(n) { return lire(`marblemaze.score.${memoire(n)}`, null); }
-  function lireHof(n) { return lire(`marblemaze.hof.${memoire(n)}`, []); }
+  function lireHof(n) { return lire(`marblemaze.hof.${memoire(n)}`, []).slice(0, TAILLE_HOF); }
   // Le tutoriel (0) et le premier niveau de chaque partie sont toujours jouables ; les autres, quand le précédent a été terminé au moins une fois.
   function debloque(n) { return n === 0 || PARTIES.some(p => p.niveaux[0] === n) || termine(n - 1); }
   // Terminé : il y a un record, et le niveau n'a pas été reverrouillé depuis (les records et le hall of fame, eux, restent).
@@ -435,7 +453,10 @@ const Jeu = (() => {
     vignette.style.width = L + "px"; vignette.style.height = H + "px";
     const record = lireRecord(n), meilleur = lireMeilleur(n);
     const details = [];
-    if (z.pieges.length) details.push(`${z.pieges.length} ${z.theme === "volcan" ? "cratères" : z.theme === "ocean" ? "trous d'eau" : z.theme === "usine" ? "trous d'acide" : "pièges"}`);
+    if (z.pieges.length) details.push(`${z.pieges.length} ${z.theme === "volcan" ? "cratères" : z.theme === "ocean" ? "trous d'eau" : z.theme === "usine" ? "trous d'acide" : z.theme === "cubes" ? "trous de lave" : "pièges"}`);
+    if (z.karts.length) details.push(`${z.karts.length} karts`);
+    if (z.repaire) details.push("le Croque-Pneus");
+    if (z.zombies.length) details.push(`${z.zombies.length} zombies`);
     if (z.mobiles.length) details.push(`${z.mobiles.length} trous mouvants`);
     if (z.poissons.length) details.push(`${z.poissons.length} poissons`);
     if (z.plateforme.length) details.push("Boss : fuis jusqu'à la sortie !");
@@ -557,7 +578,7 @@ const Jeu = (() => {
     clesPrises = new Set(); ouvertureDepuis = null; salleCourante = null;
     rosesUtilises = new Set(); bouchonsJusqua = 0; invincibleJusqua = 0; teleports = 0;
     reserve = { bouchons: 0, teleporteur: 0 };
-    mangees = 0; preparerPoissons(principal); preparerAraignees(principal);
+    mangees = 0; preparerPoissons(principal); preparerAraignees(principal); preparerZombies(principal); preparerCircuit(principal);
     preparerMobiles(principal); paliers = new Set();
     ui.fin.hidden = true;
     ui.chrono.textContent = formater(0);
@@ -674,7 +695,8 @@ const Jeu = (() => {
     reserve[type]--;
     if (type === "bouchons") bouchonsJusqua = Math.max(maintenant, bouchonsJusqua) + DUREE_BOUCHONS * 1000;
     if (type === "teleporteur") teleports++;
-    annoncer(`${BONUS[type].nom} activé : ${THEMES[principal.theme]?.acide ? BONUS[type].detail.replace("le prochain trou rouge te fait ressortir par un autre", "le prochain trou d'acide te fait ressortir par un autre") : BONUS[type].detail}`);
+    if (THEMES[principal.theme]?.cubes) annoncer(`${BONUS[type].nom} activé : ${BONUS[type].detail.replace("trous rouges", "trous de lave").replace("trou rouge", "trou de lave")}`);
+    else annoncer(`${BONUS[type].nom} activé : ${THEMES[principal.theme]?.acide ? BONUS[type].detail.replace("le prochain trou rouge te fait ressortir par un autre", "le prochain trou d'acide te fait ressortir par un autre") : BONUS[type].detail}`);
     afficherReserve();
   }
 
@@ -715,12 +737,13 @@ const Jeu = (() => {
 
   function afficherStatut() {
     const morceaux = [];
-    if (principal.pieges.length || principal.mobiles.length || principal.nids.length || principal.flammes.length) morceaux.push(`Chutes : ${chutes}`);
+    if (principal.pieges.length || principal.mobiles.length || principal.nids.length || principal.flammes.length || principal.repaire) morceaux.push(`Chutes : ${chutes}`);
     const enJeu = billes.length + billesEnAttente.length;
     if (enJeu > 1 || arrivees > 0 || perdues > 0) morceaux.push(`Billes : ${enJeu}${arrivees ? ` · ${arrivees} arrivée${arrivees > 1 ? "s" : ""}` : ""}`);
     if (bouchonsActifs()) morceaux.push(`Bouchons ${Math.min(DUREE_BOUCHONS, Math.ceil((bouchonsJusqua - maintenant) / 1000))} s`);
     if (invincible()) morceaux.push(`🛡️ Invincible ${Math.ceil((invincibleJusqua - maintenant) / 1000)} s`);
     if (araignee) morceaux.push(araignee.phase === "cachee" ? "Sors de la zone noire…" : "Fuis l'araignée jusqu'à la sortie !");
+    if (glouton?.phase === "chasse" && zone === principal) morceaux.push("Le Croque-Pneus te suit !");
     if (combat) morceaux.push(combat.coule ? "Fuis la lave jusqu'à la sortie !" : "Sors de la zone noire…");
     if (teleports) morceaux.push(`Téléporteur actif${teleports > 1 ? " ×" + teleports : ""}`);
     if (zone === principal.secret) morceaux.push("Choisis ton trou : niveau 1, 2 ou 3");
@@ -809,6 +832,122 @@ const Jeu = (() => {
         else if (billes.length) annoncer("Miam ! Un poisson a mangé une bille");
       });
     }
+  }
+
+  // ---------- Zombies ----------
+  // Chacun a son coin : les cases proches de son départ, prises à tour de rôle pour ne pas se marcher dessus.
+  // Ni trou, ni départ, ni arrivée dans un coin.
+  function preparerZombies(z) {
+    const cle = p => Math.floor(p.x) + "," + Math.floor(p.y);
+    const prises = new Set([z.depart, z.arrivee, ...z.pieges, ...z.roses, ...z.zombies].filter(Boolean).map(cle));
+    zombies = z.zombies.map((d, i) => {
+      const c = [Math.floor(d.x), Math.floor(d.y)];
+      return { x: d.x, y: d.y, ex: 0, ey: 0, de: c, vers: c, avance: 1, angle: Math.PI / 2, phase: i * 1.9, coin: new Map([[cle(d), 0]]), file: [c] };
+    });
+    for (let suite = true; suite;) {
+      suite = false;
+      for (const f of zombies) {
+        const ici = f.file.shift();
+        if (!ici) continue;
+        suite = true;
+        const loin = f.coin.get(String(ici)) + 1;
+        for (const v of voisines(z, ...ici)) {
+          if (loin > ZOMBIE.portee || f.coin.size >= ZOMBIE.cases || prises.has(String(v))) continue;
+          prises.add(String(v)); f.coin.set(String(v), loin); f.file.push(v);
+        }
+      }
+    }
+  }
+  // Un promeneur avance de case en case en gardant sa droite ; « permis » dit dans quelles cases il a le droit d'aller.
+  function promener(f, vitesse, decalage, virage, permis, dt) {
+    f.avance = Math.min(1, f.avance + vitesse * dt);
+    const sx = f.vers[0] - f.de[0], sy = f.vers[1] - f.de[1], doux = Math.min(1, dt * 5);
+    f.ex += (-sy * decalage - f.ex) * doux; f.ey += (sx * decalage - f.ey) * doux;
+    f.x = f.de[0] + 0.5 + sx * f.avance + f.ex; f.y = f.de[1] + 0.5 + sy * f.avance + f.ey;
+    tourner(f, sx, sy, dt * virage);
+    if (f.avance < 1) return;
+    const choix = voisines(principal, ...f.vers).filter(v => permis(String(v))), autres = choix.filter(v => String(v) !== String(f.de));
+    const liste = autres.length ? autres : choix;             // demi-tour seulement dans un cul-de-sac
+    if (!liste.length) return;
+    f.de = f.vers; f.vers = liste[Math.floor(hasardP() * liste.length)]; f.avance = 0;
+  }
+  function avancerZombies(dt) { for (const f of zombies) promener(f, ZOMBIE.vitesse, ZOMBIE.decalage, 0.6, v => f.coin.has(v), dt); }
+  function verifierZombies() {
+    for (const b of billes) {
+      if (b.mode !== "roule") continue;
+      const f = zombies.find(f => Math.hypot(f.x - b.x, f.y - b.y) < ZOMBIE.prise);
+      if (!f) continue;
+      chutes++;
+      if (billes.filter(x => x !== b && x.vers !== zone.arrivee).length || arrivees) tomber(b, f, () => { retirer(b); perdues++; annoncer("Un zombie a attrapé une bille !"); });
+      else tomber(b, f, () => { placerBille(b, principal.depart); annoncer("Un zombie t'a attrapé ! Retour au départ"); });
+    }
+  }
+
+  // ---------- Circuit : les karts et le Croque-Pneus ----------
+  function preparerCircuit(z) {
+    karts = z.karts.map((d, i) => {
+      const c = [Math.floor(d.x), Math.floor(d.y)];
+      return { x: d.x, y: d.y, ex: 0, ey: 0, de: c, vers: c, avance: 1, angle: i * 1.6, modele: i, vx: 0, vy: 0, choc: -1e9 };
+    });
+    // Partout, sauf dans les stands, l'arrivée et le repaire (tous des culs-de-sac ou des trous)
+    karts.interdit = new Set([z.arrivee, z.repaire, ...z.roses].filter(Boolean).map(p => Math.floor(p.x) + "," + Math.floor(p.y)));
+    glouton = z.repaire ? { phase: "dort", x: z.repaire.x, y: z.repaire.y, angle: 0, attente: GLOUTON.attente } : null;
+  }
+  function avancerKarts(dt) {
+    for (const f of karts) {
+      const x = f.x, y = f.y;
+      promener(f, KART.vitesse, KART.decalage, 1.1, v => !karts.interdit.has(v), dt);
+      if (dt > 0) { f.vx = (f.x - x) / dt; f.vy = (f.y - y) / dt; }
+    }
+  }
+  // Un kart est bien plus lourd que la bille : il continue sa route, elle est repoussée. Les murs l'arrêtent ensuite.
+  function percuter(b) {
+    for (const f of karts) {
+      const dx = b.x - f.x, dy = b.y - f.y, d = Math.hypot(dx, dy), mini = b.rayon + KART.rayon;
+      if (d >= mini || d < 1e-6) continue;
+      const nx = dx / d, ny = dy / d, approche = (b.vx - f.vx) * nx + (b.vy - f.vy) * ny;
+      const pousse = Math.min(mini - d, 0.05);                 // en douceur : jamais de saut par-dessus un mur
+      b.x += nx * pousse; b.y += ny * pousse;
+      if (approche > 0) continue;
+      const elan = Math.max(KART.elan, -approche * 0.8) - approche;
+      b.vx += nx * elan; b.vy += ny * elan;
+      if (maintenant - f.choc > 400) { f.choc = maintenant; f.cx = (b.x + f.x) / 2; f.cy = (b.y + f.y) / 2; }
+      if (!paliers.has("kart")) { paliers.add("kart"); annoncer("Boum ! Les karts te bousculent, mais ne te font pas tomber"); }
+    }
+  }
+  function rentrerGlouton() { Object.assign(glouton, { phase: "dort", x: principal.repaire.x, y: principal.repaire.y, attente: GLOUTON.attente }); }
+  function avancerGlouton(dt) {
+    const caseDe = p => [Math.floor(p.x), Math.floor(p.y)], roulent = billes.filter(b => b.mode === "roule");
+    if (!roulent.length) return;
+    if (glouton.phase === "dort") {
+      if ((glouton.attente -= dt) > 0) return;
+      glouton.phase = "chasse"; annoncer("Le Croque-Pneus est réveillé… roule !");
+    }
+    // Il vise la bille la plus proche en suivant les couloirs
+    let but = null, chemin = null, mini = Infinity;
+    for (const b of roulent) {
+      const c = cheminVers(principal, caseDe(glouton), caseDe(b)), l = c?.longueur ?? 0;
+      if (l < mini) { mini = l; but = b; chemin = c; }
+    }
+    const cible = chemin ? { x: chemin.suivante[0] + 0.5, y: chemin.suivante[1] + 0.5 } : but;
+    const dx = cible.x - glouton.x, dy = cible.y - glouton.y, d = Math.hypot(dx, dy), pas = Math.min(d, Math.min(GLOUTON.maxi, GLOUTON.vitesse + GLOUTON.parCase * mini) * dt);
+    if (d > 1e-6) { glouton.x += dx / d * pas; glouton.y += dy / d * pas; tourner(glouton, dx, dy, dt); }
+    const b = roulent.find(b => Math.hypot(b.x - glouton.x, b.y - glouton.y) < GLOUTON.prise);
+    if (!b) return;
+    if (invincible()) { annoncer("Bien joué ! Le Croque-Pneus rentre dans son repaire"); rentrerGlouton(); return; }
+    chutes++;
+    const gueule = { x: glouton.x, y: glouton.y };
+    if (billes.length > 1 || arrivees) tomber(b, gueule, () => { retirer(b); perdues++; annoncer("Le Croque-Pneus a avalé une bille !"); });
+    else tomber(b, gueule, () => { placerBille(b, principal.depart); rentrerGlouton(); annoncer("Avalée par le Croque-Pneus ! Retour au départ"); });
+  }
+  // L'arrivée du circuit : une fente en travers de la piste, au fond de la case ; « sens » : la direction dans laquelle on y entre.
+  function fente(z) {
+    const a = z.arrivee, [vc, vl] = voisines(z, Math.floor(a.x), Math.floor(a.y))[0], sx = Math.floor(a.x) - vc, sy = Math.floor(a.y) - vl;
+    return { sx, sy, fond: { x: a.x + sx * 0.17, y: a.y + sy * 0.17 } };
+  }
+  function dansLaFente(b) {
+    const { sx, sy } = fente(principal), dx = b.x - principal.arrivee.x, dy = b.y - principal.arrivee.y;
+    return Math.abs(dx * sy + dy * sx) < 0.45 && dx * sx + dy * sy > -0.04 && dx * sx + dy * sy < 0.5;
   }
 
   // ---------- Boss de la deuxième partie : la lave et le bras mécanique ----------
@@ -1040,7 +1179,8 @@ const Jeu = (() => {
     if (!zone.arrivee) return;
 
     // Arrivée du niveau : la bille est sauvée. Sortie de salle bonus : retour au niveau.
-    if (dedans(zone.arrivee, RAYON_TROU) && (zone !== principal || sortieOuverte())) {
+    const arrivee = zone === principal && THEMES[zone.theme]?.circuit ? dansLaFente(b) : dedans(zone.arrivee, RAYON_TROU);
+    if (arrivee && (zone !== principal || sortieOuverte())) {
       if (zone === principal) {
         tomber(b, zone.arrivee, () => { retirer(b); arrivees++; if (billes.length) annoncer("Une bille arrivée ! Amène les autres"); });
       } else {
@@ -1066,7 +1206,7 @@ const Jeu = (() => {
             }
             if (salle.typeBonus === "invincible") {   // tout de suite, dès la sortie du labyrinthe annexe
               invincibleJusqua = maintenant + DUREE_INVINCIBLE * 1000;
-              annoncer(`${BONUS.invincible.nom} : ${BONUS.invincible.detail} !`);
+              annoncer(`${BONUS.invincible.nom} : ${glouton ? "touche le Croque-Pneus pour le renvoyer chez lui, pendant 12 s" : BONUS.invincible.detail} !`);
             }
             if (salle.typeBonus === "multibille") {   // tout de suite : deux billes de plus, à côté du trou rose
               for (const d of [-0.12, 0.12]) billes.push(nouvelleBille({ x: rose.x + d, y: rose.y - d }));
@@ -1094,7 +1234,7 @@ const Jeu = (() => {
           entrerZone(principal.salles[i]);
           const cle = principal.salles[i].cle;
           annoncer(cle ? `${principal.salles[i].nom} : trouve la bille ${CLES[cle].nom}, puis ressors par le trou de la même couleur`
-            : "Salle bonus : ramasse l'étoile, puis ressors par le trou rose");
+            : "Salle bonus : ramasse l'étoile, puis ressors par le " + (THEMES[principal.theme]?.circuit ? "stand de réparation" : "trou rose"));
         });
         return;
       }
@@ -1161,9 +1301,11 @@ const Jeu = (() => {
       // Roulement en 3 sous-pas, avec les chocs entre billes.
       const mursSolides = combat && zone === principal ? zone.murs.concat(combat.poses) : zone.murs;
       const roulent = billes.filter(b => b.mode === "roule");
+      if (etat === "enCours" && zone === principal && karts.length) avancerKarts(dt);
       for (let i = 0; i < 3; i++) {
         for (const b of roulent) {
           const a = aspiration(b);
+          if (karts.length && zone === principal && etat === "enCours") percuter(b);
           Physique.avancer(b, { x: g.x + a.x, y: g.y + a.y }, dt / 3, traverseElectrique(b) ? zone.mursPerces : mursSolides);
         }
         for (let a = 0; a < roulent.length; a++)
@@ -1176,13 +1318,16 @@ const Jeu = (() => {
       if (etat === "enCours" && principal.secret) for (const b of roulent) if (b.mode === "roule") verifierSecret(b);
       if (etat === "enCours" && zone === principal && poissons.length) { avancerPoissons(dt); verifierPoissons(); }
       if (etat === "enCours" && zone === principal && araignee) { avancerAraignees(dt); verifierAraignees(); }
+      if (etat === "enCours" && zone === principal && zombies.length) { avancerZombies(dt); verifierZombies(); }
+      if (etat === "enCours" && zone === principal && glouton) avancerGlouton(dt);
       if (etat === "enCours" && zone === principal && combat) avancerCombat(dt);
       // Chutes et apparitions, bille par bille.
       for (const b of [...billes]) {
         if (b.mode === "chute") {
           b.anim = Math.min(1, b.anim + dt / DUREE_CHUTE);
-          b.x += (b.vers.x - b.x) * Math.min(1, dt * 12);
-          b.y += (b.vers.y - b.y) * Math.min(1, dt * 12);
+          const fond = THEMES[zone.theme]?.circuit && b.vers === principal.arrivee ? fente(principal).fond : b.vers;
+          b.x += (fond.x - b.x) * Math.min(1, dt * 12);
+          b.y += (fond.y - b.y) * Math.min(1, dt * 12);
           if (b.anim >= 1) { b.mode = "fini"; b.suite(); }
         } else if (b.mode === "apparition") {
           b.anim = Math.min(1, b.anim + dt / DUREE_APPARITION);
@@ -1263,6 +1408,8 @@ const Jeu = (() => {
       for (let y = oy - pas / 2; y <= oy + H; y += pas) { k.moveTo(ox, y); k.lineTo(ox + L, y); }
       k.stroke();
     }
+    if (T.circuit) peindrePiste(k, z, ox, oy, echelle);
+    if (T.cubes) peindreChemin(k, z, ox, oy, echelle);
     if (T.plaques) {                       // plaques de tôle rivetées
       k.strokeStyle = "rgba(0,0,0,0.28)"; k.lineWidth = 1;
       for (let c = 0; c < z.colonnes; c++) for (let l = 0; l < z.lignes; l++) {
@@ -1300,6 +1447,8 @@ const Jeu = (() => {
       k.fillText(String(p.niveau), x, y + 1);
     }
     if (!z.arrivee) { /* salle secrète : pas d'arrivée */ }
+    else if (T.circuit) { if (salle) stand(k, px(z.arrivee), py(z.arrivee), echelle); else peindreArrivee(k, z, ox, oy, echelle); }
+    else if (T.cubes) { if (salle) trouCarre(k, px(z.arrivee), py(z.arrivee), echelle); else liquide(k, px(z.arrivee), py(z.arrivee), 0.6 * echelle, "eau", 0); }
     else if (T.trousEau) trouEau(k, px(z.arrivee), py(z.arrivee), RAYON_TROU * echelle, salle ? EAU_ROSE : EAU_ARRIVEE);
     else if (trappe) dessinerTrappe(k, px(z.arrivee), py(z.arrivee), RAYON_TROU * echelle, clesDe(z), clesPrises);
     else if (!salle) trou(k, z.arrivee, RAYON_TROU, T.arrivee[0], T.arrivee[1]);
@@ -1309,12 +1458,15 @@ const Jeu = (() => {
     z.roses.forEach((r, i) => {
       if (!fermes.has(i)) {               // ouvert : trou rose, ou cratère de lave rose dans le volcan
         if (T.crateres) cratere(k, ox + r.x * echelle, oy + r.y * echelle, RAYON_TROU * echelle, 1, LAVE_ROSE);
+        else if (T.circuit) stand(k, px(r), py(r), echelle);
+        else if (T.cubes) trouCarre(k, px(r), py(r), echelle);
         else if (T.trousEau) trouEau(k, px(r), py(r), RAYON_TROU * echelle, EAU_ROSE);
         else trou(k, r, RAYON_TROU, ...couleursTrou(z.salles[i].cle));
         return;
       }
       const x = ox + r.x * echelle, y = oy + r.y * echelle, rr = RAYON_TROU * echelle;
       const teinte = z.salles[i].cle ? CLES[z.salles[i].cle].rvb : "255,95,180";
+      if (T.cubes || T.circuit) { k.strokeStyle = `rgba(${teinte},0.6)`; k.lineWidth = 3; k.setLineDash([6, 6]); k.strokeRect(x - rr, y - rr, 2 * rr, 2 * rr); k.setLineDash([]); return; }
       k.fillStyle = `rgba(${teinte},0.25)`; k.beginPath(); k.arc(x, y, rr, 0, 2 * Math.PI); k.fill();
       k.strokeStyle = `rgba(${teinte},0.5)`; k.lineWidth = 2; k.setLineDash([5, 5]);
       k.beginPath(); k.arc(x, y, rr, 0, 2 * Math.PI); k.stroke(); k.setLineDash([]);
@@ -1322,6 +1474,7 @@ const Jeu = (() => {
     // Trous piégés : plus petits, cerclés de rouge ; cratères de lave dans le volcan
     for (const p of z.pieges) {
       if (T.crateres) cratere(k, ox + p.x * echelle, oy + p.y * echelle, RAYON_PIEGE * echelle);
+      else if (T.cubes) liquide(k, px(p), py(p), 0.4 * echelle, "lave", 0);
       else if (T.acide) { if (fondEcran === null) trouAcide(k, px(p), py(p), echelle, RAYON_PIEGE * echelle, 1, p.x * 3 + p.y, 0); }   // en jeu, l'acide est animé
       else if (T.trousEau) trouEau(k, px(p), py(p), RAYON_PIEGE * echelle);
       else trou(k, p, RAYON_PIEGE, "#e5482f", "#3a0d0d");
@@ -1356,13 +1509,26 @@ const Jeu = (() => {
       const [i, j] = b.split(",").map(Number);
       k.fillRect(ox + (i - 0.5) * pas + pas * 0.18, oy + (j - 0.5) * pas + pas * 0.22, pas, pas);
     }
-    for (const b of blocs) {
+    if (T.circuit) for (const b of blocs) {            // boîtes surprises
+      const [i, j] = b.split(",").map(Number);
+      k.drawImage(boites()[(i * 3 + j * 5) % 3], ox + (i - 0.5) * pas, oy + (j - 0.5) * pas, pas, pas);
+    }
+    else if (T.cubes) for (const b of blocs) {              // blocs d'herbe : la terre se voit au bord du bas
+      const [i, j] = b.split(",").map(Number), x = ox + (i - 0.5) * pas, y = oy + (j - 0.5) * pas, n = (i * 7 + j * 13) % 4;
+      k.imageSmoothingEnabled = false;
+      if (!blocs.has(i + "," + (j + 1))) k.drawImage(tuiles().terre[n], x, y + pas, pas, pas * 0.375);
+      k.drawImage(tuiles().herbe[n], x, y, pas + 0.5, pas + 0.5);
+    }
+    else for (const b of blocs) {
       const [i, j] = b.split(",").map(Number);
       const bord = T.bordDanger && (i === 0 || j === 0 || i === Math.round(z.colonnes / e) || j === Math.round(z.lignes / e));
       bloc(k, ox + (i - 0.5) * pas, oy + (j - 0.5) * pas, pas, !bord ? T.bloc
         : Math.floor((i + j) / 2) % 2 ? ["#26282b", "#4a4d52", "#3a3d41", "#101113", "#1b1d1f"] : ["#f2b61d", "#ffdc6e", "#f9c83f", "#a87708", "#c98f10"]);   // rayures jaunes et noires
     }
     if (fondEcran === null) {                                    // vignette du menu
+      z.karts.forEach((f, i) => dessinerKart(k, px(f), py(f), echelle, i * 1.6, i, 0));
+      if (z.repaire) dessinerGlouton(k, px(z.repaire), py(z.repaire), echelle, Math.PI / 2, 0, true);
+      for (const f of z.zombies) dessinerZombie(k, px(f), py(f), echelle, Math.PI / 2, 0);
       for (const m of z.electriques) dessinerElectrique(k, ox, oy, echelle, m, 0);
       for (const f of z.flammes) dessinerFlamme(k, ox, oy, echelle, f, { phase: "allumee", p: 0.5 }, 0);
     }
@@ -1767,6 +1933,229 @@ const Jeu = (() => {
     ctx.fillStyle = "#23272c"; ctx.beginPath(); ctx.arc(sx, sy, e * 0.19, 0, 2 * Math.PI); ctx.fill();
     ctx.fillStyle = "#f0a11e"; ctx.beginPath(); ctx.arc(sx, sy, e * 0.14, 0, 2 * Math.PI); ctx.fill();
     ctx.fillStyle = cible ? (Math.floor(t / 150) % 2 ? "#ff3b1c" : "#7a1206") : "#4be36a"; ctx.beginPath(); ctx.arc(sx, sy, e * 0.06, 0, 2 * Math.PI); ctx.fill();
+  }
+
+  // ---------- Monde des cubes : tout est dessiné en gros pixels (40 par case) ----------
+  // Une petite image de l × h pixels ; couleur(x, y) donne la couleur de chacun.
+  function pixels(l, h, couleur) {
+    const c = document.createElement("canvas"); c.width = l; c.height = h;
+    const k = c.getContext("2d");
+    for (let y = 0; y < h; y++) for (let x = 0; x < l; x++) { const q = couleur(x, y); if (q) { k.fillStyle = q; k.fillRect(x, y, 1, 1); } }
+    return c;
+  }
+  let lesTuiles = null;
+  function tuiles() {
+    if (lesTuiles) return lesTuiles;
+    const parmi = (liste, graine) => liste[Math.floor(melange(graine) * liste.length)], quatre = f => [0, 1, 2, 3].map(f);
+    const CHEMIN = ["#a5854f", "#9a7a45", "#b08f58", "#8f703d", "#a07f49"], HERBE = ["#5fa53a", "#6db544", "#549432", "#79c24e", "#64ab3e"], TERRE = ["#79553a", "#8a6244", "#694830", "#5d3f2a"];
+    const chemin = quatre(n => pixels(16, 16, (x, y) => x === 0 || y === 0 ? parmi(["#bb9a62", "#b2915a"], x + y * 16 + n * 301) : x === 15 || y === 15 ? "#7c6034" : parmi(CHEMIN, x * 1.7 + y * 23.1 + n * 91)));
+    const herbe = quatre(n => pixels(8, 8, (x, y) => x === 0 || y === 0 ? parmi(["#86cf5a", "#7dc552"], x + y * 9 + n * 77) : x === 7 || y === 7 ? parmi(["#4a852b", "#437a27"], x + y * 5 + n * 31) : parmi(HERBE, x * 3.3 + y * 17.9 + n * 53)));
+    const terre = quatre(n => pixels(8, 3, (x, y) => y === 0 && melange(x * 5 + n * 11) < 0.55 ? "#549432" : y === 2 ? "#4d3322" : parmi(TERRE, x * 7 + y * 3.1 + n * 19)));   // des brins d'herbe dépassent
+    const planches = pixels(16, 16, (x, y) => x === 0 || y === 0 || x === 15 || y === 15 ? "#2e1a0c" : y % 4 === 3 ? "#4a2a14" : (x + (y >> 2) * 5) % 16 === 0 ? "#532f17" : parmi(["#7d4a26", "#74431f", "#87522c"], (x >> 1) + y * 13));
+    const trou = pixels(24, 24, (x, y) => {                    // trou carré : cadre rose, parois de terre de plus en plus sombres
+      const d = Math.min(x, y, 23 - x, 23 - y);
+      if (d < 2) return parmi(d ? ["#e0489c", "#f05cb0"] : ["#ff8fcb", "#ff78c0"], x * 3 + y * 7);
+      return d < 4 ? parmi(["#5d3f2a", "#533725"], x + y * 5) : d < 6 ? parmi(["#38261a", "#302015"], x + y * 5) : d < 8 ? "#170f0a" : "#050304";
+    });
+    // Eau et lave : 8 images chacune ; des vagues qui bouclent
+    const huit = f => Array.from({ length: 8 }, (_, i) => f(i / 8 * 2 * Math.PI));
+    const eau = huit(a => pixels(24, 24, (x, y) => {
+      const d = Math.min(x, y, 23 - x, 23 - y);
+      if (d === 0) return "#6d5330"; if (d === 1) return "#24479e";
+      const v = Math.sin(y * 0.9 + Math.sin(x * 0.5 + a) * 1.6 + a) + 0.7 * Math.sin(x * 0.6 - y * 0.35 - a) + (melange(x * 3 + y * 41) - 0.5) * 0.7;
+      return v > 1.35 ? "#b5d3ff" : v > 0.75 ? "#6f9ff5" : v > -0.3 ? "#3f76e4" : "#315fc4";
+    }));
+    const lave = huit(a => pixels(16, 16, (x, y) => {
+      const d = Math.min(x, y, 15 - x, 15 - y);
+      if (d === 0) return "#4a2412"; if (d === 1) return "#a8330a";
+      const v = Math.sin(x * 0.8 + a) + Math.sin(y * 0.75 - a + Math.sin(x * 0.5) * 1.2) + (melange(x * 13 + y * 7) - 0.5) * 0.9;
+      return v > 1.15 ? "#ffe36b" : v > 0.45 ? "#ffa627" : v > -0.6 ? "#f0700f" : "#cf4a08";
+    }));
+    return lesTuiles = { chemin, herbe, terre, planches, trou, eau, lave };
+  }
+  function peindreChemin(k, z, ox, oy, e) {                    // des blocs de 0,4 case, alignés sur les murs
+    const T = 0.4 * e, images = tuiles().chemin;
+    k.save(); k.beginPath(); k.rect(ox, oy, z.colonnes * e, z.lignes * e); k.clip(); k.imageSmoothingEnabled = false;
+    for (let i = 0; i * 0.4 < z.colonnes + 0.4; i++) for (let j = 0; j * 0.4 < z.lignes + 0.4; j++)
+      k.drawImage(images[Math.floor(melange(i * 5.3 + j * 11.7) * 4)], ox + (i * 0.4 - 0.1) * e, oy + (j * 0.4 - 0.1) * e, T + 0.5, T + 0.5);
+    k.restore();
+  }
+  function liquide(k, x, y, cote, quoi, image) {
+    k.imageSmoothingEnabled = false; k.drawImage(tuiles()[quoi][image % 8], x - cote / 2, y - cote / 2, cote, cote); k.imageSmoothingEnabled = true;
+  }
+  function trouCarre(k, x, y, e) { k.imageSmoothingEnabled = false; k.drawImage(tuiles().trou, x - 0.3 * e, y - 0.3 * e, 0.6 * e, 0.6 * e); k.imageSmoothingEnabled = true; }
+
+  // Un zombie vu d'en haut, fait de rectangles : il avance vers +x, les bras tendus devant lui.
+  function dessinerZombie(k, x, y, e, angle, t) {
+    const pas = Math.sin(t / 230), u = e * 0.025, r = (couleur, x0, y0, l, h) => { k.fillStyle = couleur; k.fillRect(x0 * u, y0 * u, l * u, h * u); };
+    k.save(); k.translate(x, y);
+    k.fillStyle = "rgba(20,12,4,0.35)"; k.fillRect(-6 * u, -5 * u, 15 * u, 14 * u);
+    k.rotate(angle + 0.07 * Math.sin(t / 460));                // il tangue
+    r("#3b3a7c", -3 + 4 * pas, -5, 5, 4); r("#34336e", -3 - 4 * pas, 1, 5, 4);                       // jambes
+    r("#1d8f8f", -4, -8, 7, 16); r("#26a5a5", -4, -8, 7, 2); r("#177676", -4, 6, 7, 2); r("#177676", -4, -8, 1, 16);   // tee-shirt
+    for (const [s, d] of [[-8, pas], [4.5, -pas]]) {             // bras
+      r("#26a5a5", 1 + d, s, 4, 3.5); r("#5c9a48", 5 + d, s, 7, 3.5); r("#4a7f39", 5 + d, s + 2.5, 7, 1); r("#6fb258", 10.5 + d, s, 1.5, 2.5);
+    }
+    r("#4a7f39", -4, -4.5, 9, 9); r("#5c9a48", -4, -4.5, 8, 8); r("#6fb258", -3, -3.5, 3, 2); r("#528c40", 0, 1, 2, 2);   // tête
+    r("#121a12", 3.5, -3.2, 1.8, 2.2); r("#121a12", 3.5, 1, 1.8, 2.2); r("#e03020", 4.4, -2.6, 0.9, 1); r("#e03020", 4.4, 1.6, 0.9, 1);   // yeux
+    k.restore();
+  }
+
+  // ---------- Circuit : piste, boîtes surprises, stands, karts, Croque-Pneus ----------
+  let lesBoites = null;
+  function boites() {                                          // boîtes jaunes (trois nuances), avec un ruban et un « ? »
+    return lesBoites ??= [["#ffc81e", "#ffe88a", "#b87400"], ["#ffd02e", "#ffec9a", "#b87400"], ["#fbbf14", "#ffe27a", "#b87400"]].map(([face, clair, sombre]) => {
+      const c = document.createElement("canvas"); c.width = c.height = 64;
+      const k = c.getContext("2d");
+      k.fillStyle = sombre; k.fillRect(0, 0, 64, 64); k.fillStyle = clair; k.fillRect(0, 0, 60, 60); k.fillStyle = face; k.fillRect(5, 5, 55, 55);
+      k.fillStyle = "rgba(255,255,255,0.35)"; k.fillRect(26, 5, 13, 55); k.fillRect(5, 26, 55, 13);       // ruban
+      k.font = "900 50px sans-serif"; k.textAlign = "center"; k.textBaseline = "middle";
+      k.lineWidth = 9; k.lineJoin = "round"; k.strokeStyle = sombre; k.strokeText("?", 33, 35); k.fillStyle = "#fff"; k.fillText("?", 33, 35);
+      return c;
+    });
+  }
+  function peindrePiste(k, z, ox, oy, e) {
+    const L = z.colonnes * e, H = z.lignes * e;
+    for (let i = 0; i < z.colonnes * z.lignes * 45; i++) {      // grain du bitume
+      k.fillStyle = i % 2 ? "rgba(255,255,255,0.07)" : "rgba(0,0,0,0.13)";
+      k.fillRect(ox + melange(i) * L, oy + melange(i + 0.5) * H, 1.6, 1.6);
+    }
+    k.lineCap = "round";
+    for (let i = 0; i < z.colonnes * z.lignes / 5; i++) {       // traces de pneus
+      const x = ox + melange(i + 700) * L, y = oy + melange(i + 800) * H, a = melange(i + 900) * 6.3, l = e * 0.6;
+      k.strokeStyle = "rgba(15,15,20,0.2)"; k.lineWidth = e * 0.04;
+      for (const s of [-0.07, 0.07]) { const dx = -Math.sin(a) * s * e, dy = Math.cos(a) * s * e; k.beginPath(); k.moveTo(x + dx, y + dy); k.quadraticCurveTo(x + dx + Math.cos(a) * l, y + dy + Math.sin(a) * l, x + dx + Math.cos(a + 0.5) * l * 1.6, y + dy + Math.sin(a + 0.5) * l * 1.6); k.stroke(); }
+    }
+    k.lineCap = "butt";
+    const B = 0.055 * e, d = 0.1 * e, n = 8;                    // vibreurs rouges et blancs le long des murs
+    const vibreur = (x, y, dx, dy) => { for (let i = 0; i < n; i++) { k.fillStyle = i % 2 ? "#f2f2f2" : "#d8322c"; k.fillRect(x + dx * i * e / n, y + dy * i * e / n, dx ? e / n + 0.5 : B, dy ? e / n + 0.5 : B); } };
+    for (let c = 0; c < z.colonnes; c++) for (let l = 0; l < z.lignes; l++) {
+      const x = ox + c * e, y = oy + l * e, v = voisines(z, c, l).map(String), a = (i, j) => v.includes(`${c + i},${l + j}`);
+      if (!a(0, -1)) vibreur(x, y + d, 1, 0); if (!a(0, 1)) vibreur(x, y + e - d - B, 1, 0);
+      if (!a(-1, 0)) vibreur(x + d, y, 0, 1); if (!a(1, 0)) vibreur(x + e - d - B, y, 0, 1);
+      k.fillStyle = "rgba(255,255,255,0.5)";                    // ligne pointillée au milieu
+      for (const [i, j] of [[1, 0], [0, 1]]) if (a(i, j)) for (const s of [0.18, 0.58]) k.fillRect(x + e * (0.5 + i * s) - (j ? 0.018 * e : 0), y + e * (0.5 + j * s) - (i ? 0.018 * e : 0), i ? e * 0.24 : e * 0.036, j ? e * 0.24 : e * 0.036);
+    }
+  }
+  function peindreArrivee(k, z, ox, oy, e) {                    // le damier d'abord, la fente ensuite, en travers de la piste
+    const { sx, sy } = fente(z);
+    k.save(); k.translate(ox + z.arrivee.x * e, oy + z.arrivee.y * e); k.rotate(Math.atan2(sy, sx));
+    k.fillStyle = "#565a63"; k.fillRect(-0.5 * e, -0.4 * e, 0.9 * e, 0.8 * e);
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 10; j++) { k.fillStyle = (i + j) % 2 ? "#111" : "#fff"; k.fillRect((-0.46 + i * 0.08) * e, (-0.4 + j * 0.08) * e, 0.08 * e + 0.5, 0.08 * e + 0.5); }
+    arrondi(k, -0.06 * e, -0.37 * e, 0.42 * e, 0.74 * e, 0.12 * e); k.fillStyle = "#ffd23f"; k.fill();
+    const f = k.createLinearGradient(-0.02 * e, 0, 0.32 * e, 0); f.addColorStop(0, "#000"); f.addColorStop(1, "#26262e");
+    arrondi(k, -0.025 * e, -0.335 * e, 0.35 * e, 0.67 * e, 0.1 * e); k.fillStyle = f; k.fill();
+    k.restore();
+  }
+  function stand(k, x, y, e) {                                  // stand de réparation : dalle, auvent rose, clé, pneus
+    k.save(); k.translate(x, y);
+    k.fillStyle = "rgba(0,0,0,0.35)"; k.fillRect(-0.31 * e, -0.29 * e, 0.66 * e, 0.66 * e);
+    k.fillStyle = "#ff5fb4"; k.fillRect(-0.33 * e, -0.33 * e, 0.66 * e, 0.66 * e);
+    k.fillStyle = "#23252b"; k.fillRect(-0.28 * e, -0.28 * e, 0.56 * e, 0.56 * e);
+    for (let i = 0; i < 8; i++) { k.fillStyle = i % 2 ? "#fff" : "#ff5fb4"; k.fillRect((-0.33 + i * 0.0825) * e, -0.33 * e, 0.0825 * e + 0.5, 0.17 * e); }
+    k.save(); k.translate(0, 0.07 * e); k.rotate(-Math.PI / 4);   // clé plate
+    k.strokeStyle = "#d5dbe2"; k.lineWidth = 0.075 * e; k.beginPath(); k.moveTo(-0.1 * e, 0); k.lineTo(0.1 * e, 0); k.stroke();
+    k.lineWidth = 0.05 * e; for (const s of [-1, 1]) { k.beginPath(); k.arc(s * 0.14 * e, 0, 0.055 * e, s > 0 ? 0.7 : Math.PI + 0.7, s > 0 ? 2 * Math.PI - 0.7 : 3 * Math.PI - 0.7); k.stroke(); }
+    k.restore();
+    for (const s of [-1, 1]) { k.fillStyle = "#0d0d10"; k.beginPath(); k.arc(s * 0.24 * e, 0.24 * e, 0.075 * e, 0, 2 * Math.PI); k.fill(); k.fillStyle = "#9aa3ad"; k.beginPath(); k.arc(s * 0.24 * e, 0.24 * e, 0.03 * e, 0, 2 * Math.PI); k.fill(); }
+    k.restore();
+  }
+
+  // Karts vus d'en haut, l'avant vers +x : gros pneus, pare-chocs, pots d'échappement, et un pilote à grosse tête.
+  const MODELES = [
+    { corps: "#e8342c", sombre: "#96180f", habit: "#2f62d8", coiffe: "casquette", teinte: "#ff8a1c" },
+    { corps: "#2fa84a", sombre: "#17642a", habit: "#7a3fd0", coiffe: "oreilles", teinte: "#8a5a34" },
+    { corps: "#ff7dc0", sombre: "#b83c80", habit: "#ffffff", coiffe: "couronne", teinte: "#f6d860" },
+    { corps: "#2c86ee", sombre: "#124a96", habit: "#ffd23f", coiffe: "casque", teinte: "#f2f2f2" },
+  ];
+  function dessinerKart(k, x, y, e, angle, modele, t) {
+    const m = MODELES[modele % MODELES.length], u = e * 0.0112;
+    const boite = (c, a, b, l, h, r) => { k.fillStyle = c; arrondi(k, a * u, b * u, l * u, h * u, r * u); k.fill(); };
+    const rond = (c, a, b, r) => { k.fillStyle = c; k.beginPath(); k.arc(a * u, b * u, r * u, 0, 2 * Math.PI); k.fill(); };
+    k.save(); k.translate(x, y);
+    k.save(); k.translate(3 * u, 5 * u); k.rotate(angle); boite("rgba(0,0,0,0.35)", -22, -17, 44, 34, 8); k.restore();
+    k.rotate(angle);
+    if (t) for (let i = 0; i < 4; i++) { const p = (t / 380 + i / 4) % 1; k.globalAlpha = 0.45 * (1 - p); rond("#e6e6eb", -24 - 14 * p, i % 2 ? 6 : -6, 2 + 4 * p); k.globalAlpha = 1; }
+    boite("#5a5f68", 8, -13, 3, 26, 1); boite("#5a5f68", -16, -14, 4, 28, 1);                         // essieux
+    for (const c of [-1, 1]) {                                                                      // pneus : plus gros derrière
+      boite("#15161a", -22, c * 14 - 5, 16, 10, 3.5); boite("#8f969f", -17, c * 14 - 2, 6, 4, 1.5);
+      boite("#15161a", 4, c * 13 - 4, 12, 8, 3); boite("#8f969f", 8, c * 13 - 1.5, 4, 3, 1);
+      boite("#c4cad2", -25, c * 6 - 2, 9, 4, 1.5); rond("#22242a", -24.5, c * 6, 1.3);              // pots d'échappement
+    }
+    boite(m.sombre, -18, -10, 34, 20, 6); boite(m.corps, -17, -9, 31, 18, 5);                       // châssis
+    k.fillStyle = m.corps; k.beginPath(); k.moveTo(8 * u, -8 * u); k.quadraticCurveTo(25 * u, -7 * u, 25 * u, 0); k.quadraticCurveTo(25 * u, 7 * u, 8 * u, 8 * u); k.fill();
+    k.strokeStyle = "#dfe3e8"; k.lineWidth = 2.4 * u; k.lineCap = "round"; k.beginPath(); k.arc(12 * u, 0, 14 * u, -0.75, 0.75); k.stroke(); k.lineCap = "butt";   // pare-chocs
+    rond("#fff", 19, 0, 3.6); rond(m.sombre, 19, 0, 1.8);                                           // écusson sur le nez
+    boite("#26282f", -16, -8, 23, 16, 5);                                                           // siège
+    k.strokeStyle = "#111"; k.lineWidth = 2 * u; k.beginPath(); k.ellipse(8 * u, 0, 2.2 * u, 5 * u, 0, 0, 2 * Math.PI); k.stroke();   // volant
+    k.lineCap = "round"; k.strokeStyle = m.habit; k.lineWidth = 4 * u;                               // épaules, bras, gants
+    for (const c of [-1, 1]) { k.beginPath(); k.moveTo(-6 * u, c * 7 * u); k.lineTo(5 * u, c * 5.5 * u); k.stroke(); rond("#fff", 7, c * 4.8, 2.4); }
+    k.lineCap = "butt"; boite(m.habit, -12, -9, 9, 18, 4);
+    if (m.coiffe === "oreilles") for (const c of [-1, 1]) { rond(m.teinte, -6, c * 8, 3.6); rond("#f0b98a", -5.4, c * 8, 1.9); }
+    rond("#f6c79a", -2, 0, 7.6); rond("#f0b080", 5.4, 0, 1.9);                                       // tête et nez
+    if (m.coiffe === "casquette") {                                                                 // visière vers l'avant
+      k.fillStyle = "#c85f08"; k.beginPath(); k.ellipse(3 * u, 0, 5 * u, 6.4 * u, 0, -Math.PI / 2, Math.PI / 2); k.fill();
+      rond(m.teinte, -3, 0, 7.6); rond("#fff", -3, 0, 2);
+    } else if (m.coiffe === "oreilles") rond(m.teinte, -3.4, 0, 7.2);
+    else if (m.coiffe === "couronne") {
+      rond(m.teinte, -3.6, 0, 7.8); boite(m.teinte, -14, -4, 9, 8, 4);                              // cheveux longs
+      k.fillStyle = "#ffb400"; k.strokeStyle = "#a86c00"; k.lineWidth = 0.8 * u; k.beginPath();
+      for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5, r = (i % 2 ? 2.8 : 5.2) * u; k.lineTo(-2 * u + Math.cos(a) * r, Math.sin(a) * r); }
+      k.closePath(); k.fill(); k.stroke(); rond("#e8342c", -2, 0, 1.5);
+    } else {
+      rond(m.teinte, -2.6, 0, 8.2); boite("#e8342c", -10.4, -1.7, 12, 3.4, 1);
+      k.fillStyle = "#14202e"; k.beginPath(); k.arc(-2.6 * u, 0, 8.2 * u, -0.8, 0.8); k.arc(-2.6 * u, 0, 4.8 * u, 0.8, -0.8, true); k.fill();
+    }
+    k.fillStyle = "rgba(255,255,255,0.4)"; k.beginPath(); k.arc(-5.5 * u, -3 * u, 1.5 * u, 0, 2 * Math.PI); k.fill();
+    k.restore();
+  }
+  function dessinerKarts(t) {
+    for (const f of karts) dessinerKart(ctx, ox + f.x * echelle, oy + f.y * echelle, echelle, f.angle, f.modele, t + f.modele * 90);
+    for (const f of karts) {                                    // éclat au moment du choc
+      const s = (t - f.choc) / 350;
+      if (s < 0 || s > 1) continue;
+      const x = ox + f.cx * echelle, y = oy + f.cy * echelle, r = echelle * (0.12 + 0.22 * s);
+      ctx.globalAlpha = 1 - s; etoile(x, y, r, 8); ctx.fillStyle = "#fff3a0"; ctx.fill(); ctx.strokeStyle = "#ff8a1c"; ctx.lineWidth = 3; ctx.stroke(); ctx.globalAlpha = 1;
+    }
+  }
+
+  // Le Croque-Pneus, vu d'en haut, la gueule vers +x : une grosse boule de poils bleu nuit cerclée de pneus,
+  // avec deux phares en guise d'yeux et une mâchoire en ferraille. Il dort en ronflant dans son repaire.
+  function dessinerGlouton(k, x, y, e, angle, t, eveille) {
+    const R = GLOUTON.rayon * e * (eveille ? 1 : 0.92 + 0.04 * Math.sin(t / 600)), ouvre = eveille ? 0.28 + 0.24 * Math.sin(t / 130) : 0.05;
+    k.save(); k.translate(x, y);
+    k.fillStyle = "rgba(0,0,0,0.4)"; k.beginPath(); k.arc(e * 0.04, e * 0.06, R * 1.08, 0, 2 * Math.PI); k.fill();
+    k.rotate(angle);
+    if (eveille) { k.fillStyle = "rgba(255,240,150,0.18)"; for (const s of [-1, 1]) { k.beginPath(); k.moveTo(R * 0.5, s * R * 0.5); k.lineTo(R * 2.6, s * R * 0.1); k.lineTo(R * 2.6, s * R * 1.3); k.fill(); } }   // phares
+    for (const s of [-1, 1]) for (const a of [0.55, -0.6]) {     // quatre pattes-roues
+      const p = eveille ? Math.sin(t / 110 + s + a * 3) * R * 0.12 : 0;
+      k.fillStyle = "#131318"; arrondi(k, a * R - R * 0.24 + p, s * R * 0.98 - R * 0.16, R * 0.48, R * 0.32, R * 0.12); k.fill();
+      k.fillStyle = "#6a6f7a"; k.fillRect(a * R - R * 0.08 + p, s * R * 0.98 - R * 0.06, R * 0.16, R * 0.12);
+    }
+    k.fillStyle = "#27306e"; k.beginPath();                      // fourrure hérissée
+    for (let i = 0; i <= 44; i++) { const a = i / 44 * 2 * Math.PI, d = R * (i % 2 ? 0.9 : 1.07 + 0.03 * Math.sin(t / 160 + i)); k.lineTo(Math.cos(a) * d, Math.sin(a) * d); }
+    k.fill();
+    k.fillStyle = "#3b479c"; k.beginPath(); k.arc(-R * 0.08, 0, R * 0.8, 0, 2 * Math.PI); k.fill();
+    for (const [cx, ra] of [[-0.42, 0.42], [-0.16, 0.3]]) {      // pneus empilés sur le dos
+      k.strokeStyle = "#17181d"; k.lineWidth = R * 0.2; k.beginPath(); k.arc(cx * R, 0, ra * R, 0, 2 * Math.PI); k.stroke();
+      k.strokeStyle = "#4a4d57"; k.lineWidth = R * 0.05; k.setLineDash([R * 0.08, R * 0.1]); k.beginPath(); k.arc(cx * R, 0, ra * R, 0, 2 * Math.PI); k.stroke(); k.setLineDash([]);
+    }
+    k.fillStyle = "#5a0f22"; k.beginPath(); k.moveTo(R * 0.3, 0); k.arc(R * 0.3, 0, R * 0.8, -ouvre - 0.45, ouvre + 0.45); k.fill();   // gueule
+    for (const s of [-1, 1]) {                                   // mâchoires de ferraille et dents-boulons
+      k.save(); k.translate(R * 0.3, 0); k.rotate(s * (ouvre + 0.45));
+      k.fillStyle = "#8f98a5"; arrondi(k, 0, -R * 0.1, R * 0.84, R * 0.2, R * 0.08); k.fill();
+      k.fillStyle = "#ffe08a"; for (let i = 0; i < 4; i++) { const u = R * (0.2 + i * 0.17); k.beginPath(); k.moveTo(u, -s * R * 0.08); k.lineTo(u + R * 0.13, -s * R * 0.08); k.lineTo(u + R * 0.065, -s * R * 0.25); k.fill(); }
+      k.restore();
+      k.fillStyle = "#c9ced6"; k.beginPath(); k.arc(R * 0.34, s * R * 0.62, R * 0.2, 0, 2 * Math.PI); k.fill();   // phares
+      k.fillStyle = eveille ? "#fff2a0" : "#4d4f3a"; k.beginPath(); k.arc(R * 0.37, s * R * 0.62, R * 0.14, 0, 2 * Math.PI); k.fill();
+      if (eveille) { k.fillStyle = "#c2182b"; k.beginPath(); k.arc(R * 0.42, s * R * 0.6, R * 0.06, 0, 2 * Math.PI); k.fill(); }
+    }
+    k.restore();
+    if (!eveille) for (let i = 0; i < 3; i++) {                  // il ronfle
+      const s = (t / 2400 + i / 3) % 1;
+      k.globalAlpha = Math.sin(Math.PI * s); k.fillStyle = "#fff"; k.font = `700 ${Math.round(e * (0.12 + 0.1 * s))}px sans-serif`;
+      k.fillText("z", x + e * (0.15 + 0.12 * Math.sin(s * 5)), y - e * (0.15 + 0.35 * s)); k.globalAlpha = 1;
+    }
   }
 
   // Un bloc carré façon jeu de blocs : biseau clair en haut à gauche, sombre en bas à droite.
@@ -2201,6 +2590,11 @@ const Jeu = (() => {
     }
     for (const m of zone.mobiles) dessinerMobile(m, t);
     if (combat && zone === principal) { dessinerCoulee(t); dessinerMursChauds(t); dessinerMursPoses(); }
+    if (T.cubes) {
+      const image = Math.floor(t / 160);
+      for (const p of zone.pieges) liquide(ctx, ox + p.x * echelle, oy + p.y * echelle, 0.4 * echelle, "lave", Math.floor(image / 2) + Math.round(p.x));
+      if (zone === principal && zone.arrivee) liquide(ctx, ox + zone.arrivee.x * echelle, oy + zone.arrivee.y * echelle, 0.6 * echelle, "eau", image);
+    }
     if (T.acide) dessinerAcide(t);
     for (const m of zone.electriques) dessinerElectrique(ctx, ox, oy, echelle, m, t, invincible() || billes.some(b => b.traverse));
     for (const f of zone.flammes) dessinerFlamme(ctx, ox, oy, echelle, f, etatFlamme(f, tempsPartie()), t);
@@ -2231,7 +2625,9 @@ const Jeu = (() => {
       const x = ox + r.x * echelle, y = oy + r.y * echelle;
       const cle = zone.salles[i].cle;
       ctx.strokeStyle = `rgba(${cle ? CLES[cle].rvb : "255,95,180"},${0.25 + 0.35 * pulse})`; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.arc(x, y, RAYON_TROU * echelle * (1.25 + 0.15 * pulse), 0, 2 * Math.PI); ctx.stroke();
+      const halo = RAYON_TROU * echelle * (1.25 + 0.15 * pulse);
+      if (T.cubes || T.circuit) { ctx.strokeRect(x - halo, y - halo, 2 * halo, 2 * halo); return; }
+      ctx.beginPath(); ctx.arc(x, y, halo, 0, 2 * Math.PI); ctx.stroke();
     });
     // Bouchons de liège sur les trous rouges, avec un anneau qui montre le temps restant
     if (bouchonsActifs()) {
@@ -2240,6 +2636,13 @@ const Jeu = (() => {
       const bouches = zone.pieges.concat(zone.mobiles.filter(m => etatMobile(m, tempsPartie()).mortel));
       for (const p of bouches) {
         const x = ox + p.x * echelle, y = oy + p.y * echelle, r = (RAYON_PIEGE + 0.03) * echelle;
+        if (T.cubes) {                                    // planches de bois, et une barre pour le temps restant
+          ctx.imageSmoothingEnabled = false; ctx.globalAlpha = clignote ? 0.6 : 1;
+          ctx.drawImage(tuiles().planches, x - 0.22 * echelle, y - 0.22 * echelle, 0.44 * echelle, 0.44 * echelle);
+          ctx.globalAlpha = 1; ctx.imageSmoothingEnabled = true;
+          ctx.fillStyle = "#ffd23f"; ctx.fillRect(x - 0.22 * echelle, y + 0.25 * echelle, 0.44 * echelle * reste, 4);
+          continue;
+        }
         ctx.fillStyle = clignote ? "#e58a5c" : "#c99a5e";
         ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fill();
         ctx.strokeStyle = "#7a5530"; ctx.lineWidth = Math.max(2, r * 0.12); ctx.stroke();
@@ -2268,9 +2671,12 @@ const Jeu = (() => {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     dessinerEffets(t);
     if (zone === principal && araignee) dessinerNids(t);
+    if (zone === principal && glouton) dessinerGlouton(ctx, ox + glouton.x * echelle, oy + glouton.y * echelle, echelle, glouton.angle, t, glouton.phase === "chasse");
     for (const b of billes) dessinerBille(b, g);
+    if (zone === principal) dessinerKarts(t);
     if (zone === principal && araignee) dessinerAraignees(t);
     if (zone === principal && combat) dessinerBras(t);
+    if (zone === principal) for (const f of zombies) dessinerZombie(ctx, ox + f.x * echelle, oy + f.y * echelle, echelle, f.angle, t + f.phase * 300);
     if (zone === principal) for (const f of poissons) dessinerPoisson(f, t);
   }
 
@@ -2349,7 +2755,7 @@ const Jeu = (() => {
       for (let i = 0; i < Math.round(secondes * 60); i++) etape(t += 1000 / 60);
     },
     etatFlamme, etatAcide,
-    combat: () => combat,
+    combat: () => combat, zombies: () => zombies, karts: () => karts, glouton: () => glouton,
     boss: () => ({ araignee, petites, nids, reveil: reveilBoss }),
     secret: () => principal.secret, utiliser, aspiration: (x, y) => aspiration({ x, y, ignorer: null }), poissons: () => poissons, principal: () => principal, zone: () => zone, montrerMenu, jouer, etatMobile, lireHof, debloque, calculerPoints,
     temps: () => tempsPartie(),

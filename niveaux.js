@@ -8,6 +8,9 @@
 //   F     poisson (niveau aquatique) : part de cette case et se promène dans les couloirs
 //   #     plateforme noire (niveau du boss) : la grande araignée surgit dès que la bille en sort
 //         (avec « coulee: true » à côté du plan : la lave se met à couler, et un bras mécanique pose des murs)
+//   Z     zombie : il déambule autour de cette case, sans jamais s'éloigner ; la bille qu'il attrape repart du départ
+//   K     kart : il part de cette case, roule dans tout le labyrinthe et bouscule la bille sans la faire tomber
+//   W     repaire du Croque-Pneus : il en sort pour poursuivre la bille
 //   N     nid : le sol se fissure, une petite araignée en sort, et le trou devient un trou piégé
 //   :  ~  mur de flammes (« : » à la place d'un « | », « ~~ » à la place d'un « -- ») : s'allume et s'éteint en rythme
 //   electriques (à côté du plan) : murs électriques, la bille qui les touche repart du départ
@@ -17,7 +20,7 @@
 //   1…9   trou de sortie d'une salle secrète : mène directement au niveau de ce numéro
 //   E     effondrement : le sol se fissure, puis un trou s'ouvre un moment, puis se referme
 //   R     cratère qui se rebouche : ouvert la plupart du temps, la lave le bouche un moment
-// theme (facultatif) : « volcan » (décor volcanique) ou « ocean » (aquatique), « usine » ; les salles bonus prennent celui du niveau.
+// theme (facultatif) : « volcan » (décor volcanique) ou « ocean » (aquatique), « usine », « cubes » (gros pixels), « circuit » (piste de course) ; les salles bonus prennent celui du niveau.
 // sol (facultatif) : couleurs du sol en haut et en bas du plateau ; par défaut vert émeraude.
 // Chaque case fait 3 caractères de large (« +--» ou « |  »), et tous les plans d'un même
 // niveau doivent avoir des lignes de même longueur.
@@ -441,12 +444,126 @@ const NIVEAUX = [
       "+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+",
     ],
   },
+  {
+    nom: "Le monde des cubes",
+    memoire: "p3-1",
+    // Tout en gros pixels : sol en blocs de chemin, murs d'herbe, trous de lave carrés, arrivée dans l'eau.
+    // Trois zombies (Z) déambulent, chacun dans son petit coin du labyrinthe.
+    theme: "cubes",
+    plan: [
+      "+--+--+--+--+--+--+--+--+--+--+--+--+",
+      "|S    |             O   |           |",
+      "+--+  +  +--+--+  +--+  +  +--+--+  +",
+      "|  |              |  |  |  |  | Z   |",
+      "+  +--+--+  +--+--+  +  +  +  +  +--+",
+      "|  |                O   |     |     |",
+      "+  +  +--+  +--+  +  +--+  +  +--+  +",
+      "|    O      | O   |  |     |     |  |",
+      "+  +--+  +  +--+  +  +  +--+  +--+  +",
+      "|     |  |  |    O   | O      |     |",
+      "+  +  +  +  +  +--+--+--+--+  +  +  +",
+      "|  |  |  | P|  |           | A|  |  |",
+      "+  +  +  +--+  +  +--+--+  +--+  +  +",
+      "| O   |    Z      |          Z   | P|",
+      "+--+--+--+--+--+--+--+--+--+--+--+--+",
+    ],
+    salles: [
+      {
+        nom: "Bouchons",
+        bonus: "bouchons",
+        plan: [
+          "+--+--+--+--+--+--+",
+          "|S       |       B|",
+          "+--+--+  +--+--+  +",
+          "|        |        |",
+          "+  +  +  +--+--+  +",
+          "|  | O|     | O   |",
+          "+  +--+--+  +  +--+",
+          "| A|              |",
+          "+--+--+--+--+--+--+",
+        ],
+      },
+      {
+        nom: "Téléporteur",
+        bonus: "teleporteur",
+        plan: [
+          "+--+--+--+--+--+--+",
+          "|S |        | B   |",
+          "+  +  +--+  +--+  +",
+          "|  |  | O|     |  |",
+          "+  +  +  +--+  +  +",
+          "|     |           |",
+          "+--+--+--+  +--+  +",
+          "| A         | O   |",
+          "+--+--+--+--+--+--+",
+        ],
+      },
+    ],
+  },
+  {
+    nom: "Le grand circuit",
+    memoire: "p3-2",
+    // Une piste de course bordée de boîtes surprises. Les karts (K) roulent partout et bousculent la bille ;
+    // le Croque-Pneus (W) sort de son repaire et la poursuit. Trous roses : des stands de réparation.
+    // L'arrivée est une fente en travers de la piste, derrière la ligne à damier.
+    theme: "circuit",
+    plan: [
+      "+--+--+--+--+--+--+--+--+--+--+--+--+--+",
+      "|S |                         P|        |",
+      "+  +  +--+--+  +--+--+  +  +--+  +--+  +",
+      "|  | K      |           |        |     |",
+      "+  +  +  +  +  +--+--+--+--+--+--+  +--+",
+      "|  |  |  |                 | A   |    K|",
+      "+  +  +  +  +  +--+--+  +  +--+  +--+  +",
+      "|  |        | K   |     |           |  |",
+      "+  +--+--+  +--+  +  +--+  +--+--+  +  +",
+      "|        |                 |     |  |  |",
+      "+  +--+  +--+  +--+  +--+--+  +  +--+  +",
+      "| W      | P         |        |     |  |",
+      "+  +--+  +--+--+--+--+  +--+  +--+  +  +",
+      "|                               K      |",
+      "+--+--+--+--+--+--+--+--+--+--+--+--+--+",
+    ],
+    salles: [
+      {
+        nom: "Invincibilité",
+        bonus: "invincible",
+        plan: [
+          "+--+--+--+--+--+--+",
+          "|S       |        |",
+          "+--+--+  +--+--+  +",
+          "|    A|           |",
+          "+  +--+--+--+  +  +",
+          "|              |  |",
+          "+  +--+--+--+  +  +",
+          "|          B|     |",
+          "+--+--+--+--+--+--+",
+        ],
+      },
+      {
+        nom: "Multi-bille",
+        bonus: "multibille",
+        plan: [
+          "+--+--+--+--+--+--+",
+          "|S |           | B|",
+          "+  +--+--+  +  +  +",
+          "|           |     |",
+          "+  +--+--+--+--+  +",
+          "|           |     |",
+          "+  +--+--+--+  +--+",
+          "|                A|",
+          "+--+--+--+--+--+--+",
+        ],
+      },
+    ],
+  },
 ];
 
 // Le menu range les niveaux dans des dossiers ; le tutoriel (0) a sa propre carte, à côté des dossiers.
 const PARTIES = [
   { nom: "Première partie", niveaux: [1, 2, 3, 4, 5] },
   { nom: "Deuxième partie", niveaux: [6, 7] },
+  { nom: "Troisième partie", niveaux: [8, 9] },
 ];
 
 // Transforme un plan en données : taille en cases, murs (rectangles en unités de case),
@@ -459,7 +576,7 @@ function lireNiveau(niveau, epaisseur = 0.2, themeParent = "classique") {
     throw new Error(`Niveau « ${niveau.nom} » : plan mal formé`);
   const murs = [], e = epaisseur, demi = e / 2;
   let depart = null, arrivee = null;
-  const pieges = [], roses = [], mobiles = [], poissons = [], portails = [], secrets = [], plateforme = [], nids = [], flammes = [];
+  const pieges = [], roses = [], mobiles = [], poissons = [], portails = [], secrets = [], plateforme = [], nids = [], zombies = [], karts = [], repaires = [], flammes = [];
   let bonus = null;
   // Les morceaux de mur qui se suivent sont fusionnés en un seul mur (dessin sans raccords).
   for (let l = 0; l <= lignes; l++) {
@@ -497,6 +614,9 @@ function lireNiveau(niveau, epaisseur = 0.2, themeParent = "classique") {
       if (numero) portails.push({ x: c + 0.5, y: l + 0.5, niveau: Number(numero[0]) });
       if (contenu.includes("F")) poissons.push({ x: c + 0.5, y: l + 0.5 });
       if (contenu.includes("#")) plateforme.push([c, l]);
+      if (contenu.includes("K")) karts.push({ x: c + 0.5, y: l + 0.5 });
+      if (contenu.includes("W")) repaires.push({ x: c + 0.5, y: l + 0.5 });
+      if (contenu.includes("Z")) zombies.push({ x: c + 0.5, y: l + 0.5 });
       if (contenu.includes("N")) nids.push({ x: c + 0.5, y: l + 0.5 });
       if (contenu.includes("B")) bonus = { x: c + 0.5, y: l + 0.5 };
       // Trous mobiles (leur rythme est géré par le jeu) ; rang = ordre de lecture dans le plan.
@@ -529,7 +649,7 @@ function lireNiveau(niveau, epaisseur = 0.2, themeParent = "classique") {
     objectif = Math.ceil((cases * 1.5) / 5) * 5;
   }
   return { nom: niveau.nom, tutoriel: !!niveau.tutoriel, coulee: !!niveau.coulee, objectif, sol: niveau.sol || ["#50c878", "#3aa862"],   // vert émeraude
-           colonnes, lignes, murs, mursPerces, depart, arrivee, pieges, roses, mobiles, poissons, plateforme, nids, flammes, electriques, portails, secrets, bonus, epaisseur, plan,
+           colonnes, lignes, murs, mursPerces, depart, arrivee, pieges, roses, mobiles, poissons, plateforme, nids, zombies, karts, repaire: repaires[0] || null, flammes, electriques, portails, secrets, bonus, epaisseur, plan,
            secret: niveau.secret ? lireNiveau(niveau.secret, epaisseur, niveau.theme || themeParent) : null,
            theme: niveau.theme || themeParent, typeBonus: niveau.bonus || null, cle: niveau.cle || null,
            salles };

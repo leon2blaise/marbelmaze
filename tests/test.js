@@ -66,7 +66,25 @@ for (const brut of NIVEAUX.filter(b => b.theme === "usine")) {
   for (const r of n.roses) assert(atteignables(n, brut.plan, n.depart, n.pieges.map(caseDe)).has(caseDe(r)), `${n.nom} : l'acide bloque un trou rose`);
   console.log(`✓ ${n.nom} : ${n.pieges.length} trous d'acide, ${n.electriques.length} murs électriques, ${n.flammes.length} murs de flammes`);
 }
-// L'invincibilité n'existe que dans la deuxième partie.
+// Zombies : loin du départ, et un chemin sans lave mène à la sortie et aux trous roses.
+for (const brut of NIVEAUX) {
+  const n = lireNiveau(brut);
+  if (!n.zombies.length) continue;
+  const sur = atteignables(n, brut.plan, n.depart, n.pieges.map(caseDe));
+  for (const p of [n.arrivee, ...n.roses, ...n.zombies]) assert(sur.has(caseDe(p)), `${n.nom} : la lave bloque la case ${caseDe(p)}`);
+  for (const f of n.zombies) assert(Math.hypot(f.x - n.depart.x, f.y - n.depart.y) > 4, `${n.nom} : zombie trop près du départ`);
+  console.log(`✓ ${n.nom} : ${n.zombies.length} zombies, chemin sans lave jusqu'à la sortie`);
+}
+// Circuit : arrivée au fond d'un cul-de-sac (la fente barre la piste), repaire à l'écart mais pas collé au départ.
+for (const brut of NIVEAUX.filter(b => b.theme === "circuit")) {
+  const n = lireNiveau(brut), [c, l] = caseDe(n.arrivee).split(",").map(Number), p = brut.plan;
+  const ouvertures = [p[2 * l + 1][3 * c] !== "|", p[2 * l + 1][3 * (c + 1)] !== "|", p[2 * l][3 * c + 1] !== "-", p[2 * l + 2][3 * c + 1] !== "-"].filter(Boolean).length;
+  assert.strictEqual(ouvertures, 1, `${n.nom} : l'arrivée doit avoir une seule entrée`);
+  assert(n.karts.length >= 3 && n.repaire && Math.hypot(n.repaire.x - n.depart.x, n.repaire.y - n.depart.y) >= 2.5, `${n.nom} : karts ou repaire mal placés`);
+  assert(atteignables(n, p, n.depart, [caseDe(n.repaire)]).has(caseDe(n.arrivee)), `${n.nom} : le repaire bloque le seul chemin`);
+  console.log(`✓ ${n.nom} : ${n.karts.length} karts, repaire du Croque-Pneus à l'écart, arrivée en travers de la piste`);
+}
+// L'invincibilité n'existe pas dans la première partie.
 for (const i of PARTIES[0].niveaux.concat(0)) assert(!(NIVEAUX[i].salles || []).some(s => s.bonus === "invincible"), "invincibilité hors de la deuxième partie");
 // Boss : départ sur la plateforme noire, aucun trou au début, nids accessibles, loin de la plateforme et de la sortie.
 for (const brut of NIVEAUX) {
